@@ -66,13 +66,22 @@ const QUESTIONS: Question[] = [
 ];
 
 const PREVIOUS_YEAR_STORAGE_KEY = 'yearReview2025';
-const PREVIOUS_YEAR_URL = '/2025/';
+const PREVIOUS_YEAR_PATH = '/2025/';
 
-const hasPreviousYearData = (): boolean => {
+// Опрос пройден, если у каждого вопроса есть ответ (пропуск хранится как «-»)
+const isSurveyCompleted = (data: AppData): boolean => {
+  const questions = data.questions?.length ? data.questions : QUESTIONS;
+  return questions.every(question => (data.answers?.[question.id] ?? []).length > 0);
+};
+
+// В LS лежит тот же base64, что и в ?data=, поэтому ссылка ведёт сразу на результаты. Без законченного опроса баннера нет
+const getPreviousYearUrl = (): string | null => {
   try {
-    return localStorage.getItem(PREVIOUS_YEAR_STORAGE_KEY) !== null;
+    const saved = localStorage.getItem(PREVIOUS_YEAR_STORAGE_KEY);
+    if (saved === null || !isSurveyCompleted(JSON.parse(decodeBase64(saved)))) return null;
+    return `${PREVIOUS_YEAR_PATH}?data=${saved}`;
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -119,6 +128,13 @@ const BANNER_CRT_VARIANTS = {
     filter: ['brightness(1)', 'brightness(3)', 'brightness(4)'],
     transition: { duration: 0.4, times: [0, 0.6, 1], ease: bannerStepped },
   },
+};
+
+// Направление берём через custom, чтобы уходящий экран тоже получил актуальное значение
+const SLIDE_VARIANTS = {
+  enter: (direction: number) => ({ opacity: 0, x: direction * 100 }),
+  center: { opacity: 1, x: 0 },
+  exit: (direction: number) => ({ opacity: 0, x: direction * -100 }),
 };
 
 const SWING_VARIANTS = {
@@ -200,7 +216,7 @@ export default function App() {
   const [userName, setUserName] = useState<string>('');
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [showPreviousYearLink] = useState(hasPreviousYearData);
+  const [previousYearUrl] = useState(getPreviousYearUrl);
   const [isBannerOpen, setIsBannerOpen] = useState(false);
   const [bannerSparkTop, setBannerSparkTop] = useState(0);
   const welcomeColumnRef = useRef<HTMLDivElement>(null);
@@ -210,7 +226,7 @@ export default function App() {
   useLayoutEffect(() => {
     const column = welcomeColumnRef.current;
     const banner = bannerRef.current;
-    const container = column?.parentElement;
+    const container = column?.parentElement?.parentElement;
     if (!isBannerOpen || !column || !banner || !container) return;
 
     const containerStyle = getComputedStyle(container);
@@ -226,10 +242,10 @@ export default function App() {
   }, [isBannerOpen]);
 
   useEffect(() => {
-    if (!showPreviousYearLink) return;
+    if (!previousYearUrl) return;
     const timer = window.setTimeout(() => setIsBannerOpen(true), 2000);
     return () => window.clearTimeout(timer);
-  }, [showPreviousYearLink]);
+  }, [previousYearUrl]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -386,6 +402,7 @@ export default function App() {
       setDirection(-1);
       setCurrentStep(prev => prev - 1);
     } else {
+      setDirection(-1);
       setShowWelcome(true);
     }
   };
@@ -459,6 +476,7 @@ export default function App() {
 
   const handleNameSubmit = () => {
     if (userName.trim()) {
+      setDirection(1);
       setShowWelcome(false);
       saveToLocalStorage();
     }
@@ -469,104 +487,6 @@ export default function App() {
       handleNameSubmit();
     }
   };
-
-  if (showWelcome) {
-    return (
-      <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
-        <AnimatedDecorations />
-
-
-        <div ref={welcomeColumnRef} className="w-full max-w-3xl relative z-10">
-          <AnimatePresence>
-            {isBannerOpen && (
-              <motion.div initial="off" animate="on" exit="exit" className="relative">
-                <motion.div variants={BANNER_SLOT_VARIANTS} className="previous-year-slot">
-                  <motion.div ref={bannerRef} variants={BANNER_CRT_VARIANTS} className="previous-year-banner">
-                    <div className="previous-year-banner__text">
-                      Похоже, тут{' '}
-                      <a href={PREVIOUS_YEAR_URL} className="previous-year-banner__link">
-                        ваши итоги 2025
-                      </a>
-                      <span className="previous-year-banner__note">(это не точно)</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsBannerOpen(false)}
-                      aria-label="Закрыть"
-                      className="previous-year-banner__close"
-                    >
-                      <svg viewBox="0 0 7 7" className="previous-year-banner__cross" aria-hidden="true">
-                        <path d="M0 0h1v1H0zM1 1h1v1H1zM2 2h1v1H2zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v1H5zM6 6h1v1H6zM6 0h1v1H6zM5 1h1v1H5zM4 2h1v1H4zM2 4h1v1H2zM1 5h1v1H1zM0 6h1v1H0z" />
-                      </svg>
-                    </button>
-                  </motion.div>
-                </motion.div>
-                <motion.div variants={BANNER_GAP_VARIANTS} />
-
-                {/* Мигающая точка с лучами перед включением экрана */}
-                <div className="previous-year-spark" style={{ top: bannerSparkTop }}>
-                  <motion.div variants={BANNER_SPARK_VARIANTS} className="previous-year-spark__dot">
-                    <span className="previous-year-spark__ray previous-year-spark__ray--h" />
-                    <span className="previous-year-spark__ray previous-year-spark__ray--v" />
-                    <span className="previous-year-spark__ray previous-year-spark__ray--d1" />
-                    <span className="previous-year-spark__ray previous-year-spark__ray--d2" />
-                  </motion.div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          <motion.div
-            initial={{ opacity: 0, y: 50 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="space-y-8"
-          >
-            <div className="text-center mb-8">
-              <h1 className="pixel-title text-[#ffd700]">
-                ИТОГИ ГОДА 2026
-              </h1>
-
-              <p className="pixel-subtitle text-white/80 mt-4">
-                Подведите итоги&nbsp;года
-                <br className="desktop-break" />
-                {' '}и&nbsp;поделитесь ими с&nbsp;друзьями
-              </p>
-            </div>
-
-            <div className="space-y-8">
-              <div>
-                <div className="mb-4">
-                  <label className="pixel-question text-[#ffd700]">
-                    Как вас зовут?
-                  </label>
-                </div>
-                <input
-                  type="text"
-                  value={userName}
-                  onChange={e => setUserName(e.target.value)}
-                  className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
-                  placeholder="Введите ваше имя..."
-                  autoFocus
-                  onKeyPress={handleKeyPressName}
-                />
-              </div>
-
-              <div className="flex justify-center mt-12">
-                <button
-                  onClick={handleNameSubmit}
-                  disabled={!userName.trim()}
-                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
-                >
-                  Подвести итоги {'>'}
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        </div>
-      </div>
-    );
-  }
 
   if (showResults) {
     return (
@@ -708,13 +628,112 @@ export default function App() {
 
       <div className="w-full max-w-3xl relative z-10">
         <AnimatePresence mode="wait" initial={false} custom={direction}>
-          {!isCustomStep ? (
+          {showWelcome ? (
+        <motion.div
+            key="welcome"
+            ref={welcomeColumnRef}
+            custom={direction}
+            variants={SLIDE_VARIANTS}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={{ duration: 0.3 }}
+          >
+          <AnimatePresence initial={false}>
+            {isBannerOpen && (
+              <motion.div initial="off" animate="on" exit="exit" className="relative">
+                <motion.div variants={BANNER_SLOT_VARIANTS} className="previous-year-slot">
+                  <motion.div ref={bannerRef} variants={BANNER_CRT_VARIANTS} className="previous-year-banner">
+                    <div className="previous-year-banner__text">
+                      Похоже, тут{' '}
+                      <a href={previousYearUrl ?? PREVIOUS_YEAR_PATH} className="previous-year-banner__link">
+                        ваши итоги 2025
+                      </a>
+                      <span className="previous-year-banner__note">(это не точно)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsBannerOpen(false)}
+                      aria-label="Закрыть"
+                      className="previous-year-banner__close"
+                    >
+                      <svg viewBox="0 0 7 7" className="previous-year-banner__cross" aria-hidden="true">
+                        <path d="M0 0h1v1H0zM1 1h1v1H1zM2 2h1v1H2zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v1H5zM6 6h1v1H6zM6 0h1v1H6zM5 1h1v1H5zM4 2h1v1H4zM2 4h1v1H2zM1 5h1v1H1zM0 6h1v1H0z" />
+                      </svg>
+                    </button>
+                  </motion.div>
+                </motion.div>
+                <motion.div variants={BANNER_GAP_VARIANTS} />
+
+                {/* Мигающая точка с лучами перед включением экрана */}
+                <div className="previous-year-spark" style={{ top: bannerSparkTop }}>
+                  <motion.div variants={BANNER_SPARK_VARIANTS} className="previous-year-spark__dot">
+                    <span className="previous-year-spark__ray previous-year-spark__ray--h" />
+                    <span className="previous-year-spark__ray previous-year-spark__ray--v" />
+                    <span className="previous-year-spark__ray previous-year-spark__ray--d1" />
+                    <span className="previous-year-spark__ray previous-year-spark__ray--d2" />
+                  </motion.div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <motion.div
+            initial={direction < 0 ? false : { opacity: 0, y: 50 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="space-y-8"
+          >
+            <div className="text-center mb-8">
+              <h1 className="pixel-title text-[#ffd700]">
+                ИТОГИ ГОДА 2026
+              </h1>
+
+              <p className="pixel-subtitle text-white/80 mt-4">
+                Подведите итоги&nbsp;года
+                <br className="desktop-break" />
+                {' '}и&nbsp;поделитесь ими с&nbsp;друзьями
+              </p>
+            </div>
+
+            <div className="space-y-8">
+              <div>
+                <div className="mb-4">
+                  <label className="pixel-question text-[#ffd700]">
+                    Как вас зовут?
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  value={userName}
+                  onChange={e => setUserName(e.target.value)}
+                  className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
+                  placeholder="Введите ваше имя..."
+                  autoFocus
+                  onKeyPress={handleKeyPressName}
+                />
+              </div>
+
+              <div className="flex justify-center mt-12">
+                <button
+                  onClick={handleNameSubmit}
+                  disabled={!userName.trim()}
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+                >
+                  Подвести итоги {'>'}
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </motion.div>
+          ) : !isCustomStep ? (
             <motion.div
               key={currentStep}
               custom={direction}
-              initial={{ opacity: 0, x: direction * 100 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: direction * -100 }}
+              variants={SLIDE_VARIANTS}
+              initial="enter"
+              animate="center"
+              exit="exit"
               transition={{ duration: 0.3 }}
               className="space-y-8"
             >
@@ -773,9 +792,10 @@ export default function App() {
             <motion.div
               key="custom"
               custom={direction}
-              initial={{ opacity: 0, x: direction * 100 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: direction * -100 }}
+              variants={SLIDE_VARIANTS}
+              initial="enter"
+              animate="center"
+              exit="exit"
               transition={{ duration: 0.3 }}
               className="space-y-8"
             >
