@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, Fragment, type CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Share2, Sparkles } from 'lucide-react';
 
@@ -237,36 +237,38 @@ const createDecorationMotions = (decorations: Decoration[]) => {
   );
 };
 
-// Позиции слотов: углы (0–3), по три слева (4–6) и справа (7–9) сверху вниз, по три сверху (10–12) и снизу (13–15) слева направо.
-// Углы не смещаем, у остальных смещение до jitter (vw, vh). Боковые слоты нужны только там, где поля свободны от центральной колонки
-const DECORATION_SLOTS = [
-  { className: 'top-14 left-10' },
-  { className: 'top-24 right-20' },
-  { className: 'bottom-10 left-10' },
-  { className: 'bottom-14 right-14' },
-  { className: 'top-[28%] left-[5%] hidden lg:block', jitter: true },
-  { className: 'top-1/2 -translate-y-1/2 left-[5%] hidden lg:block', jitter: true },
-  { className: 'top-[72%] left-[5%] hidden lg:block', jitter: true },
-  { className: 'top-[28%] right-[5%] hidden lg:block', jitter: true },
-  { className: 'top-1/2 -translate-y-1/2 right-[5%] hidden lg:block', jitter: true },
-  { className: 'top-[72%] right-[5%] hidden lg:block', jitter: true },
-  { className: 'top-14 left-[26%] hidden sm:block', jitter: true },
-  { className: 'top-14 left-1/2 -translate-x-1/2', jitter: true },
-  { className: 'top-14 right-[28%] hidden sm:block', jitter: true },
-  { className: 'bottom-12 left-[26%] hidden sm:block', jitter: true },
-  { className: 'bottom-12 left-1/2 -translate-x-1/2', jitter: true },
-  { className: 'bottom-12 right-[28%] hidden sm:block', jitter: true },
-];
+// Размер значка (доля от базового) и точка внутри подслота выбираются при каждой загрузке и не сохраняются
+const ICON_SCALES = [0.8, 0.85, 0.9, 0.95, 1];
+
+interface Look {
+  scale: number;
+  ux: number;
+  uy: number;
+}
+
+const createLook = (): Look => ({
+  scale: ICON_SCALES[Math.floor(Math.random() * ICON_SCALES.length)],
+  ux: Math.random(),
+  uy: Math.random(),
+});
+
+// Слоты: углы (0–3), по три слева (4–6) и справа (7–9) сверху вниз, по три сверху (10–12) и снизу (13–15) слева направо.
+// Геометрия считается в computeDecorationLayout по размеру окна
+type SlotSide = 'left' | 'right' | 'top' | 'bottom';
+const SLOT_SIDES: SlotSide[] = ['left', 'right', 'top', 'bottom'];
+const SLOT_COUNT = 16;
 
 const CORNER_SLOTS = [0, 1, 2, 3];
 const SIDE_SLOTS = [[4, 5, 6], [7, 8, 9]];
 const EDGE_SLOTS = [[10, 11, 12], [13, 14, 15]];
 const DECORATION_COUNT = 10;
 
-// Слева и справа не должно быть двух занятых слотов подряд, сверху и снизу — трёх сразу
+const countSlots = (slots: Set<number>, group: number[]) => group.filter(slot => slots.has(slot)).length;
+
+// Сверху и снизу не должно быть занято сразу три слота
 const isValidLayout = (slots: Set<number>) =>
-  SIDE_SLOTS.every(side => !(slots.has(side[0]) && slots.has(side[1])) && !(slots.has(side[1]) && slots.has(side[2]))) &&
-  EDGE_SLOTS.every(edge => !edge.every(slot => slots.has(slot)));
+  EDGE_SLOTS.every(edge => !edge.every(slot => slots.has(slot))) &&
+  countSlots(slots, [...SIDE_SLOTS[0], ...EDGE_SLOTS[0]]) === 3;
 
 const pickSlots = (): number[] => {
   const candidates = [...SIDE_SLOTS.flat(), ...EDGE_SLOTS.flat()];
@@ -276,11 +278,143 @@ const pickSlots = (): number[] => {
   }
 };
 
-// Шаг сетки позиций внутри слота (vw, vh); код 5 — центр слота
-const DECORATION_JITTER = { x: 3, y: 2.5 };
+// Код позиции внутри слота (1–9, сетка 3×3, как в крестиках-ноликах): значок в центре подслота, но целиком внутри слота
 const CENTER_POS = 5;
+const isCornerSlot = (slot: number) => slot < CORNER_SLOTS.length;
 
-const getPosOffset = (pos: number) => ({ dx: ((pos - 1) % 3) - 1, dy: Math.floor((pos - 1) / 3) - 1 });
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface Viewport {
+  width: number;
+  height: number;
+}
+
+interface DecorationLayout {
+  iconSize: number;
+  // Все слоты — прямоугольники в координатах окна; углы по порядку: левый верхний, правый верхний, левый нижний, правый нижний
+  corners: Rect[];
+  slots: Record<SlotSide, Rect[]>;
+}
+
+// Центр экрана фиксированного размера свободен для контента
+const CENTER_AREA = { width: 880, height: 440 };
+
+// Угловые слоты одинакового размера на одинаковом расстоянии от краёв окна
+const cornerRects = ({ width, height }: Viewport, edge: number, size: number): Rect[] => {
+  const right = width - edge - size;
+  const bottom = height - edge - size;
+  return [
+    { left: edge, top: edge, width: size, height: size },
+    { left: right, top: edge, width: size, height: size },
+    { left: edge, top: bottom, width: size, height: size },
+    { left: right, top: bottom, width: size, height: size },
+  ];
+};
+
+// Три слота в ряд внутри прямоугольника
+const splitRow = (left: number, top: number, width: number, height: number): Rect[] =>
+  [0, 1, 2].map(i => ({ left: left + (i * width) / 3, top, width: width / 3, height }));
+
+// Три слота в столбик внутри прямоугольника
+const splitColumn = (left: number, top: number, width: number, height: number): Rect[] =>
+  [0, 1, 2].map(i => ({ left, top: top + (i * height) / 3, width, height: height / 3 }));
+
+const computeDecorationLayout = (viewport: Viewport): DecorationLayout => {
+  const { width, height } = viewport;
+  const iconSize = width < 640 ? 48 : 60;
+  const isPortrait = height > width && width < 900;
+
+  if (isPortrait) {
+    // Размеры подобраны для значка 48 px и масштабируются под размер значка.
+    // Сверху вниз: узкий ряд (слоты «слева»), широкий ряд («сверху»), свободный центр, широкий ряд («снизу»), узкий ряд («справа»)
+    const k = iconSize / 48;
+    const margin = 35 * k;
+    const thin = 62 * k;
+    const wide = 110 * k;
+    const wideGap = 16 * k + wide / 3;
+    const cornerWidth = 115 * k;
+    const sideMargin = 12 * k;
+    const cornerOffset = 12 * k;
+    const cornerSize = 72 * k;
+    return {
+      iconSize,
+      corners: cornerRects(viewport, cornerOffset, cornerSize),
+      slots: {
+        left: splitRow(cornerWidth, margin, width - 2 * cornerWidth, thin),
+        top: splitRow(sideMargin, margin + thin + wideGap, width - 2 * sideMargin, wide),
+        bottom: splitRow(sideMargin, height - margin - thin - wideGap - wide, width - 2 * sideMargin, wide),
+        right: splitRow(cornerWidth, height - margin - thin, width - 2 * cornerWidth, thin),
+      },
+    };
+  }
+
+  // Центр фиксированного размера свободен для контента; слоты занимают всё между ним и краями окна
+  const marginX = 96;
+  const marginY = 64;
+  const cornerWidth = 245;
+  const thicknessX = Math.max((width - CENTER_AREA.width) / 2 - marginX, 0);
+  const thicknessY = Math.max((height - CENTER_AREA.height) / 2 - marginY, 0);
+  // Верхний и нижний ряды целиком сдвинуты от центра к краю
+  const rowShift = 25;
+  const rowTop = marginY - rowShift;
+  const columnTop = marginY + thicknessY;
+  const columnHeight = height - 2 * columnTop;
+  return {
+    iconSize,
+    corners: cornerRects(viewport, 48, iconSize + 48),
+    slots: {
+      left: splitColumn(marginX, columnTop, thicknessX, columnHeight),
+      right: splitColumn(width - marginX - thicknessX, columnTop, thicknessX, columnHeight),
+      top: splitRow(cornerWidth, rowTop, width - 2 * cornerWidth, thicknessY),
+      bottom: splitRow(cornerWidth, height - rowTop - thicknessY, width - 2 * cornerWidth, thicknessY),
+    },
+  };
+};
+
+// ?debugSlots — жёлтый пунктир по границам слотов
+const DEBUG_SLOTS = new URLSearchParams(window.location.search).has('debugSlots');
+
+const useViewport = (): Viewport => {
+  const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
+  useEffect(() => {
+    const update = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return viewport;
+};
+
+// Центр значка случайно внутри подслота, по возможности не ближе половины размера значка к краю слота
+const placeCenter = (start: number, length: number, cell: number, size: number, u: number) => {
+  const allowedLow = start + size / 2;
+  const allowedHigh = start + length - size / 2;
+  const cellLow = start + (cell * length) / 3;
+  const low = Math.max(cellLow, allowedLow);
+  const high = Math.min(cellLow + length / 3, allowedHigh);
+  if (low <= high) return low + u * (high - low);
+  if (allowedLow > allowedHigh) return start + length / 2;
+  return Math.min(Math.max(cellLow + length / 6, allowedLow), allowedHigh);
+};
+
+// Стиль значка: подслот по коду 1–9, слот вне экрана или меньше значка скрываем
+const getDecorationStyle = (layout: DecorationLayout, slot: number, pos: number, look: Look): CSSProperties => {
+  const size = layout.iconSize * look.scale;
+  const rect = isCornerSlot(slot)
+    ? layout.corners[slot]
+    : layout.slots[SLOT_SIDES[Math.floor((slot - CORNER_SLOTS.length) / 3)]][(slot - CORNER_SLOTS.length) % 3];
+  if (rect.width < size || rect.height < size) return { display: 'none' };
+  return {
+    left: placeCenter(rect.left, rect.width, (pos - 1) % 3, size, look.ux) - size / 2,
+    top: placeCenter(rect.top, rect.height, Math.floor((pos - 1) / 3), size, look.uy) - size / 2,
+    width: size,
+    height: size,
+  };
+};
 
 const DECORATION_POOL = [
   // были в 2026
@@ -301,13 +435,31 @@ const DEFAULT_DECORATIONS: Decoration[] = ['✨', '🎁', '❄️', '🎄', '�
   pos: CENTER_POS,
 }));
 
+// Подслоты каждой стороны нумеруются вдоль неё (9 штук: ряды у боковых колонок, столбцы у верхней и нижней),
+// между значками одной стороны минимум два пустых ряда подслотов, а в коротких рядах (левый и правый на горизонтальном экране) — три
+const MIN_ROW_GAP = 3;
+const MIN_SHORT_ROW_GAP = 4;
+const hasSpacedRows = (decorations: Decoration[]) =>
+  [...SIDE_SLOTS, ...EDGE_SLOTS].every(group => {
+    const isColumn = EDGE_SLOTS.includes(group);
+    const lines = decorations
+      .filter(({ slot }) => group.includes(slot))
+      .map(({ slot, pos }) => group.indexOf(slot) * 3 + (isColumn ? (pos - 1) % 3 : Math.floor((pos - 1) / 3)))
+      .sort((a, b) => a - b);
+    const gap = SIDE_SLOTS.includes(group) ? MIN_SHORT_ROW_GAP : MIN_ROW_GAP;
+    return lines.every((line, index) => index === 0 || line - lines[index - 1] >= gap);
+  });
+
 const createDecorations = (): Decoration[] => {
-  const emoji = shuffle(DECORATION_POOL);
-  return pickSlots().map((slot, index) => ({
-    emoji: emoji[index],
-    slot,
-    pos: 'jitter' in DECORATION_SLOTS[slot] ? Math.floor(randomBetween(1, 10)) : CENTER_POS,
-  }));
+  for (;;) {
+    const emoji = shuffle(DECORATION_POOL);
+    const decorations = pickSlots().map((slot, index) => ({
+      emoji: emoji[index],
+      slot,
+      pos: Math.floor(randomBetween(1, 10)),
+    }));
+    if (hasSpacedRows(decorations)) return decorations;
+  }
 };
 
 const serializeDecorations = (decorations: Decoration[]): string =>
@@ -323,9 +475,9 @@ const parseDecorations = (value: unknown): Decoration[] | null => {
     if (!match) return null;
     const [, emoji, slotText, posText] = match;
     const slot = Number(slotText);
-    if (!DECORATION_POOL.includes(emoji) || !DECORATION_SLOTS[slot] || usedSlots.has(slot)) return null;
+    if (!DECORATION_POOL.includes(emoji) || slot >= SLOT_COUNT || usedSlots.has(slot)) return null;
     usedSlots.add(slot);
-    decorations.push({ emoji, slot, pos: 'jitter' in DECORATION_SLOTS[slot] ? Number(posText) : CENTER_POS });
+    decorations.push({ emoji, slot, pos: Number(posText) });
   }
   return decorations;
 };
@@ -411,13 +563,15 @@ const createMotion = (emoji: string) =>
 const DECORATION_FADE_MS = 200;
 const DECORATION_SWAP_TOTAL_MS = 1000;
 
-// Боковые эмодзи показываем только там, где поля свободны от центральной колонки.
+// Значки лежат в фиксированном слое окна, при прокрутке не двигаются.
 // При смене набора слоты по одному в случайном порядке гаснут, меняют значок и загораются
 const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => {
   const [shown, setShown] = useState(decorations);
   const [motions, setMotions] = useState(() => createDecorationMotions(decorations));
+  const [looks, setLooks] = useState(() => decorations.map(createLook));
   const [fading, setFading] = useState<Set<number>>(new Set());
   const initialDecorations = useRef(decorations);
+  const layout = computeDecorationLayout(useViewport());
 
   useEffect(() => {
     if (decorations === initialDecorations.current) return;
@@ -428,6 +582,7 @@ const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => 
       window.setTimeout(() => {
         setShown(prev => prev.map((item, index) => (index === slot ? decorations[slot] : item)));
         setMotions(prev => prev.map((item, index) => (index === slot ? createMotion(decorations[slot].emoji) : item)));
+        setLooks(prev => prev.map((item, index) => (index === slot ? createLook() : item)));
         setFading(prev => {
           const next = new Set(prev);
           next.delete(slot);
@@ -439,28 +594,36 @@ const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => 
   }, [decorations]);
 
   return (
-    <>
+    <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
       <StarField />
-      {shown.map(({ emoji, slot, pos }, index) => {
-        const { dx, dy } = getPosOffset(pos);
-        return (
-          <div
-            key={index}
-            className={`absolute ${DECORATION_SLOTS[slot].className}`}
-            style={{
-              marginLeft: `${dx * DECORATION_JITTER.x}vw`,
-              marginTop: `${dy * DECORATION_JITTER.y}vh`,
-              opacity: fading.has(index) ? 0 : 1,
-              transition: `opacity ${DECORATION_FADE_MS}ms ease-in-out`,
-            }}
-          >
-            <div style={motions[index]} className="text-6xl opacity-30">
-              {emoji}
-            </div>
+      {DEBUG_SLOTS &&
+        [...layout.corners, ...Object.values(layout.slots).flat()].map((box, index) => (
+          <Fragment key={`debug-${index}`}>
+            <div className="absolute" style={{ ...box, border: '1px dashed #fcd34d' }} />
+            {[1, 2].map(line => (
+              <Fragment key={line}>
+                <div className="absolute" style={{ left: box.left + (line * box.width) / 3, top: box.top, width: 1, height: box.height, background: 'rgba(255, 255, 255, 0.15)' }} />
+                <div className="absolute" style={{ left: box.left, top: box.top + (line * box.height) / 3, width: box.width, height: 1, background: 'rgba(255, 255, 255, 0.15)' }} />
+              </Fragment>
+            ))}
+          </Fragment>
+        ))}
+      {shown.map(({ emoji, slot, pos }, index) => (
+        <div
+          key={index}
+          className="absolute"
+          style={{
+            ...getDecorationStyle(layout, slot, pos, looks[index]),
+            opacity: fading.has(index) ? 0 : 1,
+            transition: `opacity ${DECORATION_FADE_MS}ms ease-in-out`,
+          }}
+        >
+          <div style={{ ...motions[index], fontSize: layout.iconSize * looks[index].scale, lineHeight: 1 }} className="text-center opacity-30">
+            {emoji}
           </div>
-        );
-      })}
-    </>
+        </div>
+      ))}
+    </div>
   );
 };
 
