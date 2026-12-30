@@ -57,6 +57,7 @@ interface AppData {
   answers: Answers;
   custom: Array<{ question: string; answer: string[] }>;
   decorations?: string;
+  starSeed?: number;
 }
 
 const QUESTIONS: Question[] = [
@@ -257,10 +258,9 @@ const createRandom = (seed: string) => {
 // Размер значка — доля от базового, одна из пяти градаций; выбирается по зерну, чтобы не прыгал при обновлении страницы
 const ICON_SCALES = [0.8, 0.85, 0.9, 0.95, 1];
 
-const createScales = (decorations: Decoration[]): number[] => {
-  const random = createRandom(`scale:${serializeDecorations(decorations)}`);
-  return decorations.map(() => ICON_SCALES[Math.floor(random() * ICON_SCALES.length)]);
-};
+// Размер зависит только от самого значка (эмодзи, слот и подслот), поэтому замена одного значка не меняет остальные
+const createScale = ({ emoji, slot, pos }: Decoration): number =>
+  ICON_SCALES[Math.floor(createRandom(`scale:${emoji}${slot}/${pos}`)() * ICON_SCALES.length)];
 
 // Слоты: углы (0–3), по три слева (4–6) и справа (7–9) сверху вниз, по три сверху (10–12) и снизу (13–15) слева направо.
 // Геометрия считается в computeDecorationLayout по размеру окна
@@ -461,9 +461,10 @@ const hasSpacedRows = (decorations: Decoration[]) =>
     return lines.every((line, index) => index === 0 || line - lines[index - 1] >= MIN_ROW_GAP);
   });
 
-const createDecorations = (): Decoration[] => {
+// Эмодзи в наборе не повторяются; exclude — значки, которые уже на экране
+const createDecorations = (exclude: string[] = []): Decoration[] => {
   for (;;) {
-    const emoji = shuffle(DECORATION_POOL);
+    const emoji = shuffle(DECORATION_POOL.filter(item => !exclude.includes(item)));
     const decorations = pickSlots().map((slot, index) => ({
       emoji: emoji[index],
       slot,
@@ -481,13 +482,15 @@ const parseDecorations = (value: unknown): Decoration[] | null => {
   if (items.length !== DECORATION_COUNT) return null;
   const decorations: Decoration[] = [];
   const usedSlots = new Set<number>();
+  const usedEmoji = new Set<string>();
   for (const item of items) {
     const match = item.match(/^(\D+)(\d{1,2})\/([1-9])$/);
     if (!match) return null;
     const [, emoji, slotText, posText] = match;
     const slot = Number(slotText);
-    if (!DECORATION_POOL.includes(emoji) || slot >= SLOT_COUNT || usedSlots.has(slot)) return null;
+    if (!DECORATION_POOL.includes(emoji) || slot >= SLOT_COUNT || usedSlots.has(slot) || usedEmoji.has(emoji)) return null;
     usedSlots.add(slot);
+    usedEmoji.add(emoji);
     decorations.push({ emoji, slot, pos: Number(posText) });
   }
   return decorations;
@@ -509,6 +512,16 @@ const loadDecorations = (): Decoration[] => {
   return createDecorations();
 };
 
+// Номер неба растёт при каждом нажатии кнопки ✨ и хранится в данных: от него зависят звёзды
+const loadStarSeed = (): number => {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('data') ?? localStorage.getItem('yearReview2026');
+    const value = raw ? JSON.parse(decodeBase64(raw)).starSeed : 0;
+    return Number.isInteger(value) && value >= 0 ? value : 0;
+  } catch {
+    return 0;
+  }
+};
 
 interface Star {
   left: number;
@@ -523,7 +536,7 @@ interface Star {
 const STAR_COUNT = 70;
 
 // Размеры в пикселях: мелких много, крупных несколько
-const createStars = (seed: string): Star[] => {
+const createStars = (seed: number): Star[] => {
   const random = createRandom(`stars:${seed}`);
   const between = (min: number, max: number) => min + random() * (max - min);
   return Array.from({ length: STAR_COUNT }, () => {
@@ -544,7 +557,7 @@ const createStars = (seed: string): Star[] => {
 };
 
 // Едва заметное небо за контентом: звёзды медленно разгораются и гаснут
-const StarField = ({ seed, visible, fadeMs }: { seed: string; visible: boolean; fadeMs: number }) => {
+const StarField = ({ seed, visible, fadeMs }: { seed: number; visible: boolean; fadeMs: number }) => {
   const stars = useMemo(() => createStars(seed), [seed]);
 
   return (
@@ -578,53 +591,84 @@ const StarField = ({ seed, visible, fadeMs }: { seed: string; visible: boolean; 
 const createMotion = (emoji: string) =>
   SPINNING_EMOJI.has(emoji) ? buildSpinningMotion() : buildDecorationMotion(shuffle(MOTION_ORDERS)[0]);
 
-const DECORATION_FADE_MS = 200;
-const DECORATION_SWAP_TOTAL_MS = 1000;
+// Значки меняются внахлёст: старты замен растянуты на SWAP_TOTAL_MS, каждая гаснет и зажигается за 2 × FADE_MS
+const DECORATION_FADE_MS = 250;
+const DECORATION_SWAP_TOTAL_MS = 400;
+const DECORATION_STAR_MIN_MS = 600;
 
 // Значки лежат в фиксированном слое окна, при прокрутке не двигаются.
 // При смене набора слоты по одному в случайном порядке гаснут, меняют значок и загораются
-const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => {
+const sameDecoration = (a: Decoration, b: Decoration) => a.emoji === b.emoji && a.slot === b.slot && a.pos === b.pos;
+
+const AnimatedDecorations = ({
+  decorations,
+  starSeed,
+  onReplace,
+}: {
+  decorations: Decoration[];
+  starSeed: number;
+  onReplace: (index: number, exclude: string[]) => void;
+}) => {
   const [shown, setShown] = useState(decorations);
   const [motions, setMotions] = useState(() => createDecorationMotions(decorations));
-  const [scales, setScales] = useState(() => createScales(decorations));
-  const [starSeed, setStarSeed] = useState(() => serializeDecorations(decorations));
+  const [scales, setScales] = useState(() => decorations.map(createScale));
+  const [shownStarSeed, setShownStarSeed] = useState(starSeed);
   const [starsVisible, setStarsVisible] = useState(true);
+  const [starFadeMs, setStarFadeMs] = useState(DECORATION_STAR_MIN_MS / 2);
   const [fading, setFading] = useState<Set<number>>(new Set());
   const initialDecorations = useRef(decorations);
+  const starSeedRef = useRef(starSeed);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const layout = computeDecorationLayout(useViewport());
 
   useEffect(() => {
     if (decorations === initialDecorations.current) return;
     initialDecorations.current = decorations;
+    setFading(new Set());
+    // Меняются только те значки, что отличаются от показанных: весь набор по кнопке ✨ или один по клику
+    const changed = decorations.map((_, index) => index).filter(index => !sameDecoration(decorations[index], shownRef.current[index]));
+    const timers: number[] = [];
     const step = DECORATION_SWAP_TOTAL_MS / decorations.length;
-    const timers = shuffle(decorations.map((_, index) => index)).flatMap((slot, order) => [
-      window.setTimeout(() => setFading(prev => new Set(prev).add(slot)), order * step),
-      window.setTimeout(() => {
-        setShown(prev => prev.map((item, index) => (index === slot ? decorations[slot] : item)));
-        setMotions(prev => prev.map((item, index) => (index === slot ? createMotion(decorations[slot].emoji) : item)));
-        setScales(prev => prev.map((item, index) => (index === slot ? createScales(decorations)[slot] : item)));
-        setFading(prev => {
-          const next = new Set(prev);
-          next.delete(slot);
-          return next;
-        });
-      }, order * step + DECORATION_FADE_MS),
-    ]);
-    // Звёзды гаснут за первую половину смены значков, в середине переставляются и зажигаются ко времени последней замены
-    const starFadeMs = (DECORATION_SWAP_TOTAL_MS + DECORATION_FADE_MS) / 2;
-    setStarsVisible(false);
-    timers.push(
-      window.setTimeout(() => {
-        setStarSeed(serializeDecorations(decorations));
-        setStarsVisible(true);
-      }, starFadeMs),
-    );
+    shuffle(changed).forEach((slot, order) => {
+      timers.push(
+        window.setTimeout(() => setFading(prev => new Set(prev).add(slot)), order * step),
+        window.setTimeout(() => {
+          setShown(prev => prev.map((item, index) => (index === slot ? decorations[slot] : item)));
+          setMotions(prev => prev.map((item, index) => (index === slot ? createMotion(decorations[slot].emoji) : item)));
+          setScales(prev => prev.map((item, index) => (index === slot ? createScale(decorations[slot]) : item)));
+          setFading(prev => {
+            const next = new Set(prev);
+            next.delete(slot);
+            return next;
+          });
+        }, order * step + DECORATION_FADE_MS),
+      );
+    });
+    // Звёзды меняются только вместе с номером неба (кнопка ✨): гаснут за первую половину смены,
+    // в середине переставляются и зажигаются к последней замене
+    if (starSeedRef.current !== starSeed) {
+      starSeedRef.current = starSeed;
+      const fadeMs = Math.max((changed.length - 1) * step + 2 * DECORATION_FADE_MS, DECORATION_STAR_MIN_MS) / 2;
+      setStarFadeMs(fadeMs);
+      setStarsVisible(false);
+      timers.push(
+        window.setTimeout(() => {
+          setShownStarSeed(starSeed);
+          setStarsVisible(true);
+        }, fadeMs),
+      );
+    }
     return () => timers.forEach(window.clearTimeout);
   }, [decorations]);
 
+  // Страховка: два одинаковых значка на экране одновременно не показываем, лишний скрыт
+  const hidden = new Set(shown.flatMap(({ emoji }, index) => (shown.findIndex(item => item.emoji === emoji) < index ? [index] : [])));
+  const onScreen = [...shown.map(item => item.emoji), ...decorations.map(item => item.emoji)];
+
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-      <StarField seed={starSeed} visible={starsVisible} fadeMs={(DECORATION_SWAP_TOTAL_MS + DECORATION_FADE_MS) / 2} />
+      <StarField seed={shownStarSeed} visible={starsVisible} fadeMs={starFadeMs} />
       {DEBUG_SLOTS &&
         [...layout.corners, ...Object.values(layout.slots).flat()].map((box, index) => (
           <Fragment key={`debug-${index}`}>
@@ -641,10 +685,14 @@ const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => 
         <div
           key={index}
           className="absolute"
+          onClick={() => !fading.has(index) && onReplace(index, onScreen)}
           style={{
             ...getDecorationStyle(layout, slot, pos, scales[index]),
+            ...(hidden.has(index) ? { display: 'none' } : {}),
             opacity: fading.has(index) ? 0 : 1,
             transition: `opacity ${DECORATION_FADE_MS}ms ease-in-out`,
+            pointerEvents: 'auto',
+            cursor: 'pointer',
           }}
         >
           <div style={{ ...motions[index], fontSize: layout.iconSize * scales[index], lineHeight: 1 }} className="text-center opacity-30">
@@ -674,6 +722,7 @@ export default function App() {
   const [viewModeQuestions, setViewModeQuestions] = useState<Question[]>(QUESTIONS);
   const [userName, setUserName] = useState<string>('');
   const [decorations, setDecorations] = useState(loadDecorations);
+  const [starSeed, setStarSeed] = useState(loadStarSeed);
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [previousYearUrl] = useState(getPreviousYearUrl);
@@ -794,7 +843,7 @@ export default function App() {
     if (!viewMode && isInitialized && !hasDataParam) {
       saveToLocalStorage();
     }
-  }, [answers, customQuestions, viewMode, isInitialized, userName, decorations]);
+  }, [answers, customQuestions, viewMode, isInitialized, userName, decorations, starSeed]);
 
   const saveToLocalStorage = () => {
     const data: AppData = {
@@ -803,6 +852,7 @@ export default function App() {
       answers,
       custom: customQuestions,
       decorations: serializeDecorations(decorations),
+      starSeed,
     };
     const encoded = encodeBase64(JSON.stringify(data));
     localStorage.setItem('yearReview2026', encoded);
@@ -814,6 +864,24 @@ export default function App() {
       const newAnswers = [...currentAnswers];
       newAnswers[index] = value;
       return { ...prev, [questionId]: newAnswers };
+    });
+  };
+
+  // Клик по значку: он заменяется на другой, которого сейчас нет на экране, и переезжает в любой свободный слот и подслот
+  // своей группы (число значков в группах и расстояние между ними сохраняются), углы меняют только подслот
+  const replaceDecoration = (index: number, exclude: string[]) => {
+    const candidates = DECORATION_POOL.filter(emoji => !exclude.includes(emoji));
+    const emoji = candidates[Math.floor(Math.random() * candidates.length)];
+    setDecorations(prev => {
+      const current = prev[index];
+      const others = prev.filter((_, i) => i !== index);
+      const group = [CORNER_SLOTS, ...SIDE_SLOTS, ...EDGE_SLOTS].find(slots => slots.includes(current.slot)) ?? [current.slot];
+      const options = group
+        .filter(slot => !others.some(item => item.slot === slot))
+        .flatMap(slot => Array.from({ length: 9 }, (_, i) => ({ emoji, slot, pos: i + 1 })))
+        .filter(option => (option.slot !== current.slot || option.pos !== current.pos) && hasSpacedRows([...others, option]));
+      const next = options.length ? options[Math.floor(Math.random() * options.length)] : { ...current, emoji };
+      return prev.map((item, i) => (i === index ? next : item));
     });
   };
 
@@ -900,6 +968,7 @@ export default function App() {
       answers,
       custom: customQuestions,
       decorations: serializeDecorations(decorations),
+      starSeed,
     };
     const encoded = encodeBase64(JSON.stringify(data));
     const url = `${window.location.origin}${window.location.pathname}?data=${encoded}`;
@@ -969,7 +1038,7 @@ export default function App() {
   if (showResults) {
     return (
       <div className="min-h-screen bg-[#0a0a1a] text-white relative overflow-hidden">
-        <AnimatedDecorations decorations={decorations} />
+        <AnimatedDecorations decorations={decorations} starSeed={starSeed} onReplace={replaceDecoration} />
 
         <div className="container mx-auto px-4 py-12 max-w-4xl relative z-10">
           <motion.h1
@@ -1093,7 +1162,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
-      <AnimatedDecorations decorations={decorations} />
+      <AnimatedDecorations decorations={decorations} starSeed={starSeed} onReplace={replaceDecoration} />
 
       {showResetConfirm && (
         <motion.div
@@ -1219,7 +1288,10 @@ export default function App() {
                   />
                   <button
                     type="button"
-                    onClick={() => setDecorations(createDecorations())}
+                    onClick={() => {
+                      setDecorations(createDecorations(decorations.map(item => item.emoji)));
+                      setStarSeed(starSeed + 1);
+                    }}
                     aria-label="Поменять значки"
                     title="Поменять значки"
                     className="pixel-button input-side-button flex items-center justify-center bg-[#1a1a3e] hover:bg-[#2a2a5e] text-[#ffd700] border-4 border-[#5a5aa8] transition-all"
