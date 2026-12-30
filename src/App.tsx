@@ -215,7 +215,7 @@ const buildDecorationMotion = (order: MotionKind[]): CSSProperties => {
 };
 
 // Вращающиеся эмодзи: вращение выражено явно, левитация и zoom почти незаметны
-const SPINNING_EMOJI = new Set(['⭐', '🌟', '❄️', '🪩', '🍊', '🍎', '🍪', '🎲', '🍬', '🧭', '🏀', '⚽', '🍩', '🌕', '🍕', '🎱', '🛟', '🪃']);
+const SPINNING_EMOJI = new Set(['⭐', '🌟', '❄️', '🪩', '🍊', '🍎', '🍪', '🎲', '🍬', '🧭', '🏀', '⚽', '🌕', '🍕', '🎱', '🛟', '🪃']);
 
 const buildSpinningMotion = (): CSSProperties =>
   ({
@@ -273,20 +273,15 @@ const SIDE_SLOTS = [[4, 5, 6], [7, 8, 9]];
 const EDGE_SLOTS = [[10, 11, 12], [13, 14, 15]];
 const DECORATION_COUNT = 10;
 
-const countSlots = (slots: Set<number>, group: number[]) => group.filter(slot => slots.has(slot)).length;
+// В коротких рядах (левый и правый на горизонтальном экране) по одному значку, в длинных (верхний и нижний) по два
+const SHORT_ROW_ICONS = 1;
+const LONG_ROW_ICONS = 2;
 
-// Сверху и снизу не должно быть занято сразу три слота
-const isValidLayout = (slots: Set<number>) =>
-  EDGE_SLOTS.every(edge => !edge.every(slot => slots.has(slot))) &&
-  countSlots(slots, [...SIDE_SLOTS[0], ...EDGE_SLOTS[0]]) === 3;
-
-const pickSlots = (): number[] => {
-  const candidates = [...SIDE_SLOTS.flat(), ...EDGE_SLOTS.flat()];
-  for (;;) {
-    const extra = shuffle(candidates).slice(0, DECORATION_COUNT - CORNER_SLOTS.length);
-    if (isValidLayout(new Set(extra))) return [...CORNER_SLOTS, ...extra];
-  }
-};
+const pickSlots = (): number[] => [
+  ...CORNER_SLOTS,
+  ...SIDE_SLOTS.flatMap(side => shuffle(side).slice(0, SHORT_ROW_ICONS)),
+  ...EDGE_SLOTS.flatMap(edge => shuffle(edge).slice(0, LONG_ROW_ICONS)),
+];
 
 // Код позиции внутри слота (1–9, сетка 3×3, как в крестиках-ноликах): значок в центре подслота, но целиком внутри слота
 const CENTER_POS = 5;
@@ -336,7 +331,7 @@ const splitColumn = (left: number, top: number, width: number, height: number): 
 
 const computeDecorationLayout = (viewport: Viewport): DecorationLayout => {
   const { width, height } = viewport;
-  const iconSize = width < 640 ? 48 : 60;
+  const iconSize = width < 640 ? 48 : 72;
   const isPortrait = height > width && width < 900;
 
   if (isPortrait) {
@@ -446,7 +441,7 @@ const DECORATION_POOL = [
 ];
 
 // Набор для старых ссылок без сохранённых значков
-const DEFAULT_SLOTS = [0, 1, 2, 3, 4, 6, 8, 10, 12, 14];
+const DEFAULT_SLOTS = [0, 1, 2, 3, 5, 8, 10, 12, 13, 15];
 const DEFAULT_DECORATIONS: Decoration[] = ['✨', '🎁', '❄️', '🎄', '👾', '🥂', '🦾', '🚀', '🔮', '🛸'].map((emoji, index) => ({
   emoji,
   slot: DEFAULT_SLOTS[index],
@@ -454,9 +449,8 @@ const DEFAULT_DECORATIONS: Decoration[] = ['✨', '🎁', '❄️', '🎄', '�
 }));
 
 // Подслоты каждой стороны нумеруются вдоль неё (9 штук: ряды у боковых колонок, столбцы у верхней и нижней),
-// между значками одной стороны минимум два пустых ряда подслотов, а в коротких рядах (левый и правый на горизонтальном экране) — три
+// между значками одной стороны минимум два пустых ряда подслотов
 const MIN_ROW_GAP = 3;
-const MIN_SHORT_ROW_GAP = 4;
 const hasSpacedRows = (decorations: Decoration[]) =>
   [...SIDE_SLOTS, ...EDGE_SLOTS].every(group => {
     const isColumn = EDGE_SLOTS.includes(group);
@@ -464,8 +458,7 @@ const hasSpacedRows = (decorations: Decoration[]) =>
       .filter(({ slot }) => group.includes(slot))
       .map(({ slot, pos }) => group.indexOf(slot) * 3 + (isColumn ? (pos - 1) % 3 : Math.floor((pos - 1) / 3)))
       .sort((a, b) => a - b);
-    const gap = SIDE_SLOTS.includes(group) ? MIN_SHORT_ROW_GAP : MIN_ROW_GAP;
-    return lines.every((line, index) => index === 0 || line - lines[index - 1] >= gap);
+    return lines.every((line, index) => index === 0 || line - lines[index - 1] >= MIN_ROW_GAP);
   });
 
 const createDecorations = (): Decoration[] => {
@@ -1128,7 +1121,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleReset}
-                className="pixel-button flex-1 bg-transparent hover:bg-[#2a2a5e] text-white px-6 py-3 border-2 border-[#ffd700]"
+                className="pixel-button flex-1 bg-[#0a0a1a] hover:bg-[#2a2a5e] text-white px-6 py-3 border-2 border-[#ffd700]"
               >
                 Удалить
               </button>
@@ -1241,7 +1234,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setShowResetConfirm(true)}
-                    className="pixel-button bg-transparent hover:bg-[#2a2a5e] text-white/80 px-6 py-4 border-4 border-[#5a5aa8] transition-all"
+                    className="pixel-button bg-[#0a0a1a] hover:bg-[#2a2a5e] text-white/80 px-6 py-4 border-4 border-[#5a5aa8] transition-all"
                   >
                     Сбросить всё
                   </button>
@@ -1249,7 +1242,7 @@ export default function App() {
                 <button
                   onClick={handleNameSubmit}
                   disabled={!userName.trim()}
-                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:bg-[#222244] disabled:border-[#434355] disabled:text-[#5b5b6c] disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   Подвести итоги {'>'}
                 </button>
@@ -1306,7 +1299,7 @@ export default function App() {
               <div className="flex justify-between items-center mt-12">
                 <button
                   onClick={handlePrev}
-                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:bg-[#222244] disabled:border-[#434355] disabled:text-[#5b5b6c] disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   {'<'} Назад
                 </button>
@@ -1360,7 +1353,7 @@ export default function App() {
                   <button
                     onClick={handleAddCustomQuestion}
                     disabled={!tempCustomQuestion.trim() || !tempCustomAnswer.trim()}
-                    className="pixel-button bg-[#b0709a] hover:bg-[#c088aa] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] w-full transition-all hover:scale-105"
+                    className="pixel-button bg-[#b0709a] hover:bg-[#c088aa] disabled:bg-[#3c2940] disabled:border-[#434355] disabled:text-[#5b5b6c] disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] w-full transition-all hover:scale-105"
                   >
                     + Добавить номинацию
                   </button>
