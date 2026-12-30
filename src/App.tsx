@@ -121,6 +121,67 @@ const BANNER_CRT_VARIANTS = {
   },
 };
 
+const SWING_VARIANTS = {
+  bob: { y: [0, -18, 0] },
+  tilt: { rotate: [-12, 12, -12] },
+};
+
+const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
+
+// У каждого эмодзи zoom и случайное покачивание или наклон: одна анимация основная, другая замедлена в 5–10 раз
+const createDecorationMotion = () => {
+  const swing = Math.random() < 0.5 ? 'bob' : 'tilt';
+  const zoomIsMain = Math.random() < 0.5;
+  const mainDuration = randomBetween(2, 4);
+  const slowDuration = mainDuration * randomBetween(5, 10);
+  const swingKey = swing === 'bob' ? 'y' : 'rotate';
+  return {
+    animate: { scale: [1, 1.2, 1], ...SWING_VARIANTS[swing] },
+    transition: {
+      scale: { duration: zoomIsMain ? mainDuration : slowDuration, repeat: Infinity },
+      [swingKey]: { duration: zoomIsMain ? slowDuration : mainDuration, repeat: Infinity },
+    },
+  };
+};
+
+const DECORATIONS = [
+  { emoji: '✨', className: 'absolute top-10 left-10 text-6xl opacity-30' },
+  { emoji: '👾', className: 'absolute top-[19%] left-[6%] text-6xl opacity-30 lg:top-[36%] lg:left-[10%]' },
+  { emoji: '🥂', className: 'absolute top-[14%] left-[44%] text-6xl opacity-30 lg:top-[62%] lg:left-[14%]' },
+  { emoji: '🎁', className: 'absolute top-20 right-20 text-6xl opacity-30' },
+  {
+    emoji: '🦾',
+    className:
+      'absolute bottom-[17%] right-[30%] text-6xl opacity-30 lg:bottom-auto lg:top-1/2 lg:right-[11%]',
+  },
+  { emoji: '🎄', className: 'absolute bottom-10 right-10 text-6xl opacity-30' },
+];
+
+// Боковые эмодзи показываем только там, где поля свободны от центральной колонки
+const AnimatedDecorations = () => {
+  const [motions] = useState(() => DECORATIONS.map(createDecorationMotion));
+
+  return (
+    <>
+      {DECORATIONS.map(({ emoji, className }, index) => (
+        <motion.div key={emoji} {...motions[index]} className={className}>
+          {emoji}
+        </motion.div>
+      ))}
+      <motion.div
+        animate={{ scale: [1, 1.25, 1], rotate: [0, 360] }}
+        transition={{
+          scale: { duration: 3, repeat: Infinity },
+          rotate: { duration: 30, repeat: Infinity, ease: 'linear' },
+        }}
+        className="absolute bottom-6 left-6 text-6xl opacity-30"
+      >
+        ❄️
+      </motion.div>
+    </>
+  );
+};
+
 export default function App() {
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Answers>({});
@@ -324,6 +385,8 @@ export default function App() {
     } else if (currentStep > 0) {
       setDirection(-1);
       setCurrentStep(prev => prev - 1);
+    } else {
+      setShowWelcome(true);
     }
   };
 
@@ -410,35 +473,7 @@ export default function App() {
   if (showWelcome) {
     return (
       <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
-        {/* Анимированные декоративные элементы */}
-        <motion.div
-          animate={{ y: [0, -20, 0] }}
-          transition={{ duration: 3, repeat: Infinity }}
-          className="absolute top-10 left-10 text-6xl opacity-30"
-        >
-          👾
-        </motion.div>
-        <motion.div
-          animate={{ y: [0, 20, 0] }}
-          transition={{ duration: 4, repeat: Infinity }}
-          className="absolute top-20 right-20 text-6xl opacity-30"
-        >
-          🎮
-        </motion.div>
-        <motion.div
-          animate={{ rotate: [0, 360] }}
-          transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
-          className="absolute bottom-20 left-20 text-6xl opacity-30"
-        >
-          ⭐
-        </motion.div>
-        <motion.div
-          animate={{ scale: [1, 1.2, 1] }}
-          transition={{ duration: 2, repeat: Infinity }}
-          className="absolute bottom-10 right-10 text-6xl opacity-30"
-        >
-          🎄
-        </motion.div>
+        <AnimatedDecorations />
 
 
         <div ref={welcomeColumnRef} className="w-full max-w-3xl relative z-10">
@@ -510,7 +545,7 @@ export default function App() {
                   type="text"
                   value={userName}
                   onChange={e => setUserName(e.target.value)}
-                  className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#4a4aff] p-6 focus:border-[#ffd700] outline-none"
+                  className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
                   placeholder="Введите ваше имя..."
                   autoFocus
                   onKeyPress={handleKeyPressName}
@@ -521,7 +556,7 @@ export default function App() {
                 <button
                   onClick={handleNameSubmit}
                   disabled={!userName.trim()}
-                  className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-white transition-all hover:scale-105"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   Подвести итоги {'>'}
                 </button>
@@ -538,9 +573,12 @@ export default function App() {
       <div className="min-h-screen bg-[#0a0a1a] text-white relative overflow-hidden">
         {/* Декоративные элементы */}
         <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-10 left-10 text-6xl opacity-20">👾</div>
-          <div className="absolute top-20 right-20 text-6xl opacity-20">🎮</div>
-          <div className="absolute bottom-20 left-20 text-6xl opacity-20">⭐</div>
+          <div className="absolute top-10 left-10 text-6xl opacity-20">✨</div>
+          <div className="absolute top-[36%] left-[10%] hidden text-6xl opacity-20 xl:block">👾</div>
+          <div className="absolute top-[62%] left-[14%] hidden text-6xl opacity-20 xl:block">🥂</div>
+          <div className="absolute top-20 right-20 text-6xl opacity-20">🎁</div>
+          <div className="absolute top-1/2 right-[11%] hidden text-6xl opacity-20 xl:block">🦾</div>
+          <div className="absolute bottom-20 left-20 text-6xl opacity-20">❄️</div>
           <div className="absolute bottom-10 right-10 text-6xl opacity-20">🎄</div>
         </div>
 
@@ -611,7 +649,7 @@ export default function App() {
             {viewMode ? (
               <button
                 onClick={handleStartOwn}
-                className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] text-white px-8 py-4 border-4 border-white transition-all hover:scale-105"
+                className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
               >
                 <Sparkles className="inline mr-2" />
                 Подвести свои итоги
@@ -619,7 +657,7 @@ export default function App() {
             ) : (
               <button
                 onClick={handleShare}
-                className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] text-white px-8 py-4 border-4 border-white transition-all hover:scale-105"
+                className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
               >
                 <Share2 className="inline mr-2" style={{ marginTop: -5 }} />{' '}
                 Поделиться
@@ -646,11 +684,11 @@ export default function App() {
                   value={shareUrl}
                   readOnly
                   onFocus={(e) => e.target.select()}
-                  className="w-full h-24 bg-[#0a0a1a] text-white border-2 border-white p-3 pixel-answer text-sm resize-none outline-none focus:border-[#ffd700]"
+                  className="w-full h-24 bg-[#0a0a1a] text-white border-2 border-[#c8c8e0] p-3 pixel-answer text-sm resize-none outline-none focus:border-[#ffd700]"
                 />
                 <button
                   onClick={() => setShowSharePopup(false)}
-                  className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] text-white px-6 py-3 mt-6 border-2 border-white w-full"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 mt-6 border-2 border-[#c8c8e0] w-full"
                 >
                   Закрыть
                 </button>
@@ -666,35 +704,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
-      {/* Анимированные декоративные элементы */}
-      <motion.div
-        animate={{ y: [0, -20, 0] }}
-        transition={{ duration: 3, repeat: Infinity }}
-        className="absolute top-10 left-10 text-6xl opacity-30"
-      >
-        👾
-      </motion.div>
-      <motion.div
-        animate={{ y: [0, 20, 0] }}
-        transition={{ duration: 4, repeat: Infinity }}
-        className="absolute top-20 right-20 text-6xl opacity-30"
-      >
-        🎮
-      </motion.div>
-      <motion.div
-        animate={{ rotate: [0, 360] }}
-        transition={{ duration: 20, repeat: Infinity, ease: "linear" }}
-        className="absolute bottom-20 left-20 text-6xl opacity-30"
-      >
-        ⭐
-      </motion.div>
-      <motion.div
-        animate={{ scale: [1, 1.2, 1] }}
-        transition={{ duration: 2, repeat: Infinity }}
-        className="absolute bottom-10 right-10 text-6xl opacity-30"
-      >
-        🎄
-      </motion.div>
+      <AnimatedDecorations />
 
       <div className="w-full max-w-3xl relative z-10">
         <AnimatePresence mode="wait" initial={false} custom={direction}>
@@ -721,7 +731,7 @@ export default function App() {
                     type="text"
                     value={answers[currentQuestion.id]?.[0] || ''}
                     onChange={e => handleAnswerChange(currentQuestion.id, e.target.value, 0)}
-                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#4a4aff] p-6 focus:border-[#ffd700] outline-none"
+                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
                     placeholder="Ваш ответ..."
                     autoFocus
                     onKeyPress={e => handleKeyPress(e, currentQuestion.id)}
@@ -734,7 +744,7 @@ export default function App() {
                         type="text"
                         value={answers[currentQuestion!.id]?.[index] || ''}
                         onChange={e => handleAnswerChange(currentQuestion!.id, e.target.value, index)}
-                        className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#4a4aff] p-4 focus:border-[#ffd700] outline-none"
+                        className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-4 focus:border-[#ffd700] outline-none"
                         placeholder={`${index + 1}. Вариант`}
                         autoFocus={index === 0}
                       />
@@ -746,15 +756,14 @@ export default function App() {
               <div className="flex justify-between items-center mt-12">
                 <button
                   onClick={handlePrev}
-                  disabled={currentStep === 0}
-                  className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-white transition-all hover:scale-105"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   {'<'} Назад
                 </button>
 
                 <button
                   onClick={handleNext}
-                  className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] text-white px-6 py-4 border-4 border-white transition-all hover:scale-105"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   {hasCurrentAnswer() ? (currentStep === QUESTIONS.length - 1 ? 'Далее >' : 'Дальше >') : 'Пропустить >'}
                 </button>
@@ -785,7 +794,7 @@ export default function App() {
                     type="text"
                     value={tempCustomQuestion}
                     onChange={e => setTempCustomQuestion(e.target.value)}
-                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#ff69b4] p-6 focus:border-[#ffd700] outline-none"
+                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#b0709a] p-6 focus:border-[#ffd700] outline-none"
                     placeholder="Название номинации..."
                     autoFocus
                   />
@@ -793,14 +802,14 @@ export default function App() {
                     type="text"
                     value={tempCustomAnswer}
                     onChange={e => setTempCustomAnswer(e.target.value)}
-                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#ff69b4] p-6 focus:border-[#ffd700] outline-none"
+                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#b0709a] p-6 focus:border-[#ffd700] outline-none"
                     placeholder="Ваш ответ..."
                     onKeyPress={e => e.key === 'Enter' && handleAddCustomQuestion()}
                   />
                   <button
                     onClick={handleAddCustomQuestion}
                     disabled={!tempCustomQuestion.trim() || !tempCustomAnswer.trim()}
-                    className="pixel-button bg-[#ff69b4] hover:bg-[#ff88cc] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-white w-full transition-all hover:scale-105"
+                    className="pixel-button bg-[#b0709a] hover:bg-[#c088aa] disabled:opacity-30 disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] w-full transition-all hover:scale-105"
                   >
                     + Добавить номинацию
                   </button>
@@ -822,14 +831,14 @@ export default function App() {
               <div className="flex justify-between items-center mt-12">
                 <button
                   onClick={handlePrev}
-                  className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] text-white px-6 py-4 border-4 border-white transition-all hover:scale-105"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   {'<'} Назад
                 </button>
 
                 <button
                   onClick={() => setShowResults(true)}
-                  className="pixel-button bg-[#4a4aff] hover:bg-[#6a6aff] text-white px-6 py-4 border-4 border-white transition-all hover:scale-105"
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   Показать результаты <Sparkles className="inline" style={{marginTop: -5}} />
                 </button>
