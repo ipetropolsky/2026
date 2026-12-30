@@ -61,9 +61,20 @@ const QUESTIONS: Question[] = [
   { id: 8, text: 'Самая дурацкая покупка года', type: 'single' },
   { id: 9, text: 'Неожиданное событие года', type: 'single' },
   { id: 10, text: 'Открытие года', type: 'single', maxAnswers: 3 },
-  { id: 11, text: 'Что не успелось в 2025-м', type: 'single' },
+  { id: 11, text: 'Что не успелось в 2026-м', type: 'single' },
   { id: 12, text: 'Топ желаний в 2026', type: 'multiple' },
 ];
+
+const PREVIOUS_YEAR_STORAGE_KEY = 'yearReview2025';
+const PREVIOUS_YEAR_URL = '/2025/';
+
+const hasPreviousYearData = (): boolean => {
+  try {
+    return localStorage.getItem(PREVIOUS_YEAR_STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+};
 
 export default function App() {
   const [currentStep, setCurrentStep] = useState(0);
@@ -83,6 +94,7 @@ export default function App() {
   const [userName, setUserName] = useState<string>('');
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [showPreviousYearLink] = useState(hasPreviousYearData);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -114,7 +126,7 @@ export default function App() {
         setIsInitialized(true);
       }
     } else {
-      const saved = localStorage.getItem('yearReview2025');
+      const saved = localStorage.getItem('yearReview2026');
       if (saved) {
         try {
           const decoded: AppData = JSON.parse(decodeBase64(saved));
@@ -181,7 +193,7 @@ export default function App() {
       custom: customQuestions,
     };
     const encoded = encodeBase64(JSON.stringify(data));
-    localStorage.setItem('yearReview2025', encoded);
+    localStorage.setItem('yearReview2026', encoded);
   };
 
   const handleAnswerChange = (questionId: number, value: string, index: number = 0) => {
@@ -354,6 +366,16 @@ export default function App() {
           🎄
         </motion.div>
 
+        {showPreviousYearLink && (
+          <div className="absolute top-0 left-0 right-0 z-20 p-4 text-center pixel-subtitle text-white/80">
+            Похоже, тут{' '}
+            <a href={PREVIOUS_YEAR_URL} className="text-[#ffd700] underline hover:text-white">
+              ваши итоги 2025
+            </a>{' '}
+            (это не точно)
+          </div>
+        )}
+
         <div className="w-full max-w-3xl relative z-10">
           <motion.div
             initial={{ opacity: 0, y: 50 }}
@@ -363,7 +385,7 @@ export default function App() {
           >
             <div className="text-center mb-8">
               <h1 className="pixel-title text-[#ffd700]">
-                ИТОГИ ГОДА 2025
+                ИТОГИ ГОДА 2026
               </h1>
 
               <p className="pixel-subtitle text-white/80 mt-4">
@@ -422,7 +444,7 @@ export default function App() {
             animate={{ opacity: 1, y: 0 }}
             className="text-center mb-4 pixel-title text-[#ffd700]"
           >
-            ИТОГИ ГОДА 2025
+            ИТОГИ ГОДА 2026
           </motion.h1>
 
           {userName && (
