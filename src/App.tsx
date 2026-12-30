@@ -1427,7 +1427,7 @@ export default function App() {
                     disabled={!tempCustomQuestion.trim() || !tempCustomAnswer.trim()}
                     className="pixel-button bg-[#b0709a] hover:bg-[#c088aa] disabled:bg-[#3c2940] disabled:border-[#434355] disabled:text-[#5b5b6c] disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] w-full transition-all hover:scale-105"
                   >
-                    + Добавить номинацию
+                    Сохранить номинацию
                   </button>
                 </div>
               )}
