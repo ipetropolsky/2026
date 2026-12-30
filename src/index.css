@@ -59,6 +59,12 @@ body {
   transition: all .2s;
 }
 
+/* Квадратная кнопка рядом с инпутом: сторона равна высоте инпута (2 padding + 2 border + строка) */
+.input-side-button {
+  flex: none;
+  width: calc(3rem + 8px + 1.6 * clamp(1rem, 2.5vw, 1.5rem));
+}
+
 .pixel-input::placeholder {
   color: #ffffff4d;
 }
@@ -93,6 +99,10 @@ body {
   .pixel-input {
     font-size: .875rem;
     padding: 1rem !important;
+  }
+
+  .input-side-button {
+    width: calc(2rem + 8px + 1.6 * .875rem);
   }
 
   .pixel-button {

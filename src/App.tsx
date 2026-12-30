@@ -43,11 +43,12 @@ interface Answers {
   custom?: Array<{ question: string; answer: string[] }>;
 }
 
-// Эмодзи в слоте и небольшое случайное смещение от -1 до 1, которое сохраняется вместе с ответами
+// Эмодзи, номер слота на странице и код позиции внутри слота (1–9, сетка 3×3 слева направо и сверху вниз).
+// В data лежат одной строкой вида "🕹️6/5,🌟12/1,..." (эмодзи, слот, позиция через запятую)
 interface Decoration {
   emoji: string;
-  dx: number;
-  dy: number;
+  slot: number;
+  pos: number;
 }
 
 interface AppData {
@@ -55,7 +56,7 @@ interface AppData {
   questions: Question[];
   answers: Answers;
   custom: Array<{ question: string; answer: string[] }>;
-  decorations?: Decoration[];
+  decorations?: string;
 }
 
 const QUESTIONS: Question[] = [
@@ -214,7 +215,7 @@ const buildDecorationMotion = (order: MotionKind[]): CSSProperties => {
 };
 
 // Вращающиеся эмодзи: вращение выражено явно, левитация и zoom почти незаметны
-const SPINNING_EMOJI = new Set(['⭐', '🌟', '💫', '❄️']);
+const SPINNING_EMOJI = new Set(['⭐', '🌟', '❄️', '🪩', '🍊', '🍎']);
 
 const buildSpinningMotion = (): CSSProperties =>
   ({
@@ -236,21 +237,50 @@ const createDecorationMotions = (decorations: Decoration[]) => {
   );
 };
 
-// Позиции слотов: углы не смещаем, у остальных смещение до jitter (vw, vh)
+// Позиции слотов: углы (0–3), по три слева (4–6) и справа (7–9) сверху вниз, по три сверху (10–12) и снизу (13–15) слева направо.
+// Углы не смещаем, у остальных смещение до jitter (vw, vh). Боковые слоты нужны только там, где поля свободны от центральной колонки
 const DECORATION_SLOTS = [
   { className: 'top-14 left-10' },
   { className: 'top-24 right-20' },
   { className: 'bottom-10 left-10' },
   { className: 'bottom-14 right-14' },
-  { className: 'top-[19%] left-[6%] lg:top-[36%] lg:left-[10%]', jitter: true },
-  { className: 'top-[14%] left-[44%] lg:top-[62%] lg:left-[14%]', jitter: true },
-  { className: 'bottom-[17%] right-[30%] lg:bottom-auto lg:top-1/2 lg:right-[11%]', jitter: true },
-  { className: 'bottom-12 left-1/2 -translate-x-1/2', jitter: true },
+  { className: 'top-[28%] left-[5%] hidden lg:block', jitter: true },
+  { className: 'top-1/2 -translate-y-1/2 left-[5%] hidden lg:block', jitter: true },
+  { className: 'top-[72%] left-[5%] hidden lg:block', jitter: true },
+  { className: 'top-[28%] right-[5%] hidden lg:block', jitter: true },
+  { className: 'top-1/2 -translate-y-1/2 right-[5%] hidden lg:block', jitter: true },
+  { className: 'top-[72%] right-[5%] hidden lg:block', jitter: true },
   { className: 'top-14 left-[26%] hidden sm:block', jitter: true },
+  { className: 'top-14 left-1/2 -translate-x-1/2', jitter: true },
   { className: 'top-14 right-[28%] hidden sm:block', jitter: true },
+  { className: 'bottom-12 left-[26%] hidden sm:block', jitter: true },
+  { className: 'bottom-12 left-1/2 -translate-x-1/2', jitter: true },
+  { className: 'bottom-12 right-[28%] hidden sm:block', jitter: true },
 ];
 
-const DECORATION_JITTER = { x: 2.5, y: 2 };
+const CORNER_SLOTS = [0, 1, 2, 3];
+const SIDE_SLOTS = [[4, 5, 6], [7, 8, 9]];
+const EDGE_SLOTS = [[10, 11, 12], [13, 14, 15]];
+const DECORATION_COUNT = 10;
+
+// Слева и справа не должно быть двух занятых слотов подряд, сверху и снизу — трёх сразу
+const isValidLayout = (slots: Set<number>) =>
+  SIDE_SLOTS.every(side => !(slots.has(side[0]) && slots.has(side[1])) && !(slots.has(side[1]) && slots.has(side[2]))) &&
+  EDGE_SLOTS.every(edge => !edge.every(slot => slots.has(slot)));
+
+const pickSlots = (): number[] => {
+  const candidates = [...SIDE_SLOTS.flat(), ...EDGE_SLOTS.flat()];
+  for (;;) {
+    const extra = shuffle(candidates).slice(0, DECORATION_COUNT - CORNER_SLOTS.length);
+    if (isValidLayout(new Set(extra))) return [...CORNER_SLOTS, ...extra];
+  }
+};
+
+// Шаг сетки позиций внутри слота (vw, vh); код 5 — центр слота
+const DECORATION_JITTER = { x: 3, y: 2.5 };
+const CENTER_POS = 5;
+
+const getPosOffset = (pos: number) => ({ dx: ((pos - 1) % 3) - 1, dy: Math.floor((pos - 1) / 3) - 1 });
 
 const DECORATION_POOL = [
   // были в 2026
@@ -260,35 +290,42 @@ const DECORATION_POOL = [
   // новые
   '🔮', '🛸', '🕹️', '🪄', '🔭', '🪩', '⛄', '🔔', '🕯️', '🍊', '🚀', '🍎', '🤖',
   // ещё звёзды
-  '🌟', '💫',
+  '🌟',
 ];
 
 // Набор для старых ссылок без сохранённых значков
-const DEFAULT_DECORATIONS: Decoration[] = ['✨', '🎁', '❄️', '🎄', '👾', '🥂', '🦾', '🚀', '🔮', '🛸'].map(emoji => ({
+const DEFAULT_SLOTS = [0, 1, 2, 3, 4, 6, 8, 10, 12, 14];
+const DEFAULT_DECORATIONS: Decoration[] = ['✨', '🎁', '❄️', '🎄', '👾', '🥂', '🦾', '🚀', '🔮', '🛸'].map((emoji, index) => ({
   emoji,
-  dx: 0,
-  dy: 0,
+  slot: DEFAULT_SLOTS[index],
+  pos: CENTER_POS,
 }));
 
-const roundOffset = (value: number) => Math.round(value * 100) / 100;
+const createDecorations = (): Decoration[] => {
+  const emoji = shuffle(DECORATION_POOL);
+  return pickSlots().map((slot, index) => ({
+    emoji: emoji[index],
+    slot,
+    pos: 'jitter' in DECORATION_SLOTS[slot] ? Math.floor(randomBetween(1, 10)) : CENTER_POS,
+  }));
+};
 
-const createDecorations = (): Decoration[] =>
-  shuffle(DECORATION_POOL)
-    .slice(0, DECORATION_SLOTS.length)
-    .map((emoji, index) => ({
-      emoji,
-      dx: 'jitter' in DECORATION_SLOTS[index] ? roundOffset(randomBetween(-1, 1)) : 0,
-      dy: 'jitter' in DECORATION_SLOTS[index] ? roundOffset(randomBetween(-1, 1)) : 0,
-    }));
+const serializeDecorations = (decorations: Decoration[]): string =>
+  decorations.map(({ emoji, slot, pos }) => `${emoji}${slot}/${pos}`).join(',');
 
 const parseDecorations = (value: unknown): Decoration[] | null => {
-  if (!Array.isArray(value) || value.length !== DECORATION_SLOTS.length) return null;
+  const items = typeof value === 'string' ? value.split(',') : [];
+  if (items.length !== DECORATION_COUNT) return null;
   const decorations: Decoration[] = [];
-  for (const item of value) {
-    if (!item || !DECORATION_POOL.includes(item.emoji) || !Number.isFinite(item.dx) || !Number.isFinite(item.dy)) {
-      return null;
-    }
-    decorations.push({ emoji: item.emoji, dx: Math.max(-1, Math.min(1, item.dx)), dy: Math.max(-1, Math.min(1, item.dy)) });
+  const usedSlots = new Set<number>();
+  for (const item of items) {
+    const match = item.match(/^(\D+)(\d{1,2})\/([1-9])$/);
+    if (!match) return null;
+    const [, emoji, slotText, posText] = match;
+    const slot = Number(slotText);
+    if (!DECORATION_POOL.includes(emoji) || !DECORATION_SLOTS[slot] || usedSlots.has(slot)) return null;
+    usedSlots.add(slot);
+    decorations.push({ emoji, slot, pos: 'jitter' in DECORATION_SLOTS[slot] ? Number(posText) : CENTER_POS });
   }
   return decorations;
 };
@@ -368,25 +405,61 @@ const StarField = () => {
   );
 };
 
-// Боковые эмодзи показываем только там, где поля свободны от центральной колонки
+const createMotion = (emoji: string) =>
+  SPINNING_EMOJI.has(emoji) ? buildSpinningMotion() : buildDecorationMotion(shuffle(MOTION_ORDERS)[0]);
+
+const DECORATION_FADE_MS = 200;
+const DECORATION_SWAP_TOTAL_MS = 1000;
+
+// Боковые эмодзи показываем только там, где поля свободны от центральной колонки.
+// При смене набора слоты по одному в случайном порядке гаснут, меняют значок и загораются
 const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => {
-  const emojiKey = decorations.map(decoration => decoration.emoji).join('');
-  const motions = useMemo(() => createDecorationMotions(decorations), [emojiKey]);
+  const [shown, setShown] = useState(decorations);
+  const [motions, setMotions] = useState(() => createDecorationMotions(decorations));
+  const [fading, setFading] = useState<Set<number>>(new Set());
+  const initialDecorations = useRef(decorations);
+
+  useEffect(() => {
+    if (decorations === initialDecorations.current) return;
+    initialDecorations.current = decorations;
+    const step = DECORATION_SWAP_TOTAL_MS / decorations.length;
+    const timers = shuffle(decorations.map((_, index) => index)).flatMap((slot, order) => [
+      window.setTimeout(() => setFading(prev => new Set(prev).add(slot)), order * step),
+      window.setTimeout(() => {
+        setShown(prev => prev.map((item, index) => (index === slot ? decorations[slot] : item)));
+        setMotions(prev => prev.map((item, index) => (index === slot ? createMotion(decorations[slot].emoji) : item)));
+        setFading(prev => {
+          const next = new Set(prev);
+          next.delete(slot);
+          return next;
+        });
+      }, order * step + DECORATION_FADE_MS),
+    ]);
+    return () => timers.forEach(window.clearTimeout);
+  }, [decorations]);
 
   return (
     <>
       <StarField />
-      {decorations.map(({ emoji, dx, dy }, index) => (
-        <div
-          key={index}
-          className={`absolute ${DECORATION_SLOTS[index].className}`}
-          style={{ marginLeft: `${dx * DECORATION_JITTER.x}vw`, marginTop: `${dy * DECORATION_JITTER.y}vh` }}
-        >
-          <div style={motions[index]} className="text-6xl opacity-30">
-            {emoji}
+      {shown.map(({ emoji, slot, pos }, index) => {
+        const { dx, dy } = getPosOffset(pos);
+        return (
+          <div
+            key={index}
+            className={`absolute ${DECORATION_SLOTS[slot].className}`}
+            style={{
+              marginLeft: `${dx * DECORATION_JITTER.x}vw`,
+              marginTop: `${dy * DECORATION_JITTER.y}vh`,
+              opacity: fading.has(index) ? 0 : 1,
+              transition: `opacity ${DECORATION_FADE_MS}ms ease-in-out`,
+            }}
+          >
+            <div style={motions[index]} className="text-6xl opacity-30">
+              {emoji}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 };
@@ -407,7 +480,7 @@ export default function App() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [viewModeQuestions, setViewModeQuestions] = useState<Question[]>(QUESTIONS);
   const [userName, setUserName] = useState<string>('');
-  const [decorations] = useState(loadDecorations);
+  const [decorations, setDecorations] = useState(loadDecorations);
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [previousYearUrl] = useState(getPreviousYearUrl);
@@ -528,7 +601,7 @@ export default function App() {
     if (!viewMode && isInitialized && !hasDataParam) {
       saveToLocalStorage();
     }
-  }, [answers, customQuestions, viewMode, isInitialized, userName]);
+  }, [answers, customQuestions, viewMode, isInitialized, userName, decorations]);
 
   const saveToLocalStorage = () => {
     const data: AppData = {
@@ -536,7 +609,7 @@ export default function App() {
       questions: QUESTIONS,
       answers,
       custom: customQuestions,
-      decorations,
+      decorations: serializeDecorations(decorations),
     };
     const encoded = encodeBase64(JSON.stringify(data));
     localStorage.setItem('yearReview2026', encoded);
@@ -617,7 +690,7 @@ export default function App() {
       questions: QUESTIONS,
       answers,
       custom: customQuestions,
-      decorations,
+      decorations: serializeDecorations(decorations),
     };
     const encoded = encodeBase64(JSON.stringify(data));
     const url = `${window.location.origin}${window.location.pathname}?data=${encoded}`;
@@ -890,15 +963,26 @@ export default function App() {
                     Как вас зовут?
                   </label>
                 </div>
-                <input
-                  type="text"
-                  value={userName}
-                  onChange={e => setUserName(e.target.value)}
-                  className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
-                  placeholder="Введите ваше имя..."
-                  autoFocus
-                  onKeyPress={handleKeyPressName}
-                />
+                <div className="flex items-stretch gap-3">
+                  <input
+                    type="text"
+                    value={userName}
+                    onChange={e => setUserName(e.target.value)}
+                    className="pixel-input min-w-0 flex-1 bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
+                    placeholder="Введите ваше имя..."
+                    autoFocus
+                    onKeyPress={handleKeyPressName}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDecorations(createDecorations())}
+                    aria-label="Поменять значки"
+                    title="Поменять значки"
+                    className="pixel-button input-side-button flex items-center justify-center bg-[#1a1a3e] hover:bg-[#2a2a5e] text-[#ffd700] border-4 border-[#5a5aa8] transition-all"
+                  >
+                    <Sparkles size={28} />
+                  </button>
+                </div>
               </div>
 
               <div className="flex justify-center mt-12">
