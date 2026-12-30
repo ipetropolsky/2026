@@ -111,6 +111,30 @@ body {
   }
 }
 
+.pixel-star {
+  position: absolute;
+  background: #cfd8ff;
+  opacity: var(--star-min);
+  animation: star-twinkle ease-in-out infinite;
+}
+
+@keyframes star-twinkle {
+  0%, 100% {
+    opacity: var(--star-min);
+  }
+
+  50% {
+    opacity: var(--star-max);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-star {
+    animation: none;
+    opacity: var(--star-max);
+  }
+}
+
 .pixel-button:active {
   animation: .2s pixel-pop;
 }
@@ -251,4 +275,25 @@ body {
 
 .previous-year-spark__ray--d2 {
   transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+/* Движения декоративных эмодзи: каждое по своему свойству, чтобы складываться без пересчёта transform */
+@keyframes deco-sway {
+  from { rotate: calc(var(--tilt, 0deg) - var(--sway)); }
+  to { rotate: calc(var(--tilt, 0deg) + var(--sway)); }
+}
+@keyframes deco-levitate {
+  from { translate: 0 0; }
+  to { translate: 0 calc(var(--levitate) * -1); }
+}
+@keyframes deco-zoom {
+  from { scale: 1; }
+  to { scale: calc(1 + var(--zoom)); }
+}
+@keyframes deco-spin {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*="deco-"] { animation: none !important; }
 }

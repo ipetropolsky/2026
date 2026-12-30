@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Share2, Sparkles } from 'lucide-react';
 
@@ -43,11 +43,19 @@ interface Answers {
   custom?: Array<{ question: string; answer: string[] }>;
 }
 
+// Эмодзи в слоте и небольшое случайное смещение от -1 до 1, которое сохраняется вместе с ответами
+interface Decoration {
+  emoji: string;
+  dx: number;
+  dy: number;
+}
+
 interface AppData {
   userName?: string;
   questions: Question[];
   answers: Answers;
   custom: Array<{ question: string; answer: string[] }>;
+  decorations?: Decoration[];
 }
 
 const QUESTIONS: Question[] = [
@@ -137,63 +145,248 @@ const SLIDE_VARIANTS = {
   exit: (direction: number) => ({ opacity: 0, x: direction * -100 }),
 };
 
-const SWING_VARIANTS = {
-  bob: { y: [0, -18, 0] },
-  tilt: { rotate: [-12, 12, -12] },
-};
-
 const randomBetween = (min: number, max: number) => min + Math.random() * (max - min);
 
-// У каждого эмодзи zoom и случайное покачивание или наклон: одна анимация основная, другая замедлена в 5–10 раз
-const createDecorationMotion = () => {
-  const swing = Math.random() < 0.5 ? 'bob' : 'tilt';
-  const zoomIsMain = Math.random() < 0.5;
-  const mainDuration = randomBetween(2, 4);
-  const slowDuration = mainDuration * randomBetween(5, 10);
-  const swingKey = swing === 'bob' ? 'y' : 'rotate';
-  return {
-    animate: { scale: [1, 1.2, 1], ...SWING_VARIANTS[swing] },
-    transition: {
-      scale: { duration: zoomIsMain ? mainDuration : slowDuration, repeat: Infinity },
-      [swingKey]: { duration: zoomIsMain ? slowDuration : mainDuration, repeat: Infinity },
-    },
-  };
+type MotionKind = 'sway' | 'levitate' | 'zoom';
+
+// Явная амплитуда и длительность одного цикла для каждой анимации
+const MOTION_BASE = {
+  sway: { amplitude: 12, duration: 6 }, // градусы, как стрелка метронома
+  levitate: { amplitude: 18, duration: 6 }, // пиксели, плавное парение
+  zoom: { amplitude: 0.12, duration: 6 }, // доля от исходного размера
 };
 
-const DECORATIONS = [
-  { emoji: '✨', className: 'absolute top-10 left-10 text-6xl opacity-30' },
-  { emoji: '👾', className: 'absolute top-[19%] left-[6%] text-6xl opacity-30 lg:top-[36%] lg:left-[10%]' },
-  { emoji: '🥂', className: 'absolute top-[14%] left-[44%] text-6xl opacity-30 lg:top-[62%] lg:left-[14%]' },
-  { emoji: '🎁', className: 'absolute top-20 right-20 text-6xl opacity-30' },
-  {
-    emoji: '🦾',
-    className:
-      'absolute bottom-[17%] right-[30%] text-6xl opacity-30 lg:bottom-auto lg:top-1/2 lg:right-[11%]',
-  },
-  { emoji: '🎄', className: 'absolute bottom-10 right-10 text-6xl opacity-30' },
+// Основная анимация выражена явно, вторая и третья спокойнее и медленнее
+const MOTION_RANKS = [
+  { amplitude: 1, duration: 1 },
+  { amplitude: 0.4, duration: 2.5 },
+  { amplitude: 0.2, duration: 4 },
 ];
 
+const MOTION_ORDERS: MotionKind[][] = [
+  ['sway', 'levitate', 'zoom'],
+  ['sway', 'zoom', 'levitate'],
+  ['levitate', 'sway', 'zoom'],
+  ['levitate', 'zoom', 'sway'],
+  ['zoom', 'sway', 'levitate'],
+  ['zoom', 'levitate', 'sway'],
+];
+
+const shuffle = <T,>(items: T[]): T[] => {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+};
+
+const SINE_EASING = 'cubic-bezier(0.37, 0, 0.63, 1)';
+const MAX_TILT = 10;
+
+// Каждое движение — отдельная CSS-анимация по своему свойству (rotate, translate, scale), синусоидальная и с обратным ходом.
+// Параметры передаём через CSS-переменные, фазу размазываем отрицательной задержкой, чтобы значки не двигались синхронно
+const cssAnimation = (name: string, halfCycle: number, easing = SINE_EASING) =>
+  `${name} ${halfCycle}s ${easing} ${-randomBetween(0, halfCycle * 2)}s infinite alternate`;
+
+const buildDecorationMotion = (order: MotionKind[]): CSSProperties => {
+  const vars: Record<string, string | number> = {};
+  const animations: string[] = [];
+  const swayRank = order.indexOf('sway');
+  // Там, где покачивание еле заметно, значок просто слегка наклонён
+  vars['--tilt'] = `${swayRank === 0 ? 0 : randomBetween(-MAX_TILT, MAX_TILT)}deg`;
+  order.forEach((kind, rank) => {
+    const base = MOTION_BASE[kind];
+    const amplitude = base.amplitude * MOTION_RANKS[rank].amplitude;
+    const cycle = base.duration * MOTION_RANKS[rank].duration * randomBetween(0.9, 1.15);
+    if (kind === 'sway') {
+      vars['--sway'] = `${amplitude}deg`;
+      animations.push(cssAnimation('deco-sway', cycle / 2));
+    } else if (kind === 'levitate') {
+      vars['--levitate'] = `${amplitude}px`;
+      animations.push(cssAnimation('deco-levitate', cycle / 2));
+    } else {
+      vars['--zoom'] = amplitude;
+      animations.push(cssAnimation('deco-zoom', cycle / 2));
+    }
+  });
+  return { ...vars, animation: animations.join(', ') } as CSSProperties;
+};
+
+// Вращающиеся эмодзи: вращение выражено явно, левитация и zoom почти незаметны
+const SPINNING_EMOJI = new Set(['⭐', '🌟', '💫', '❄️']);
+
+const buildSpinningMotion = (): CSSProperties =>
+  ({
+    '--levitate': '7px',
+    '--zoom': 0.03,
+    animation: [
+      `deco-spin 30s linear ${-randomBetween(0, 30)}s infinite`,
+      cssAnimation('deco-levitate', 7.5),
+      cssAnimation('deco-zoom', 11),
+    ].join(', '),
+  }) as CSSProperties;
+
+// Остальным достаётся своя комбинация порядка анимаций, пока комбинаций хватает
+const createDecorationMotions = (decorations: Decoration[]) => {
+  const orders = shuffle(MOTION_ORDERS);
+  let next = 0;
+  return decorations.map(({ emoji }) =>
+    SPINNING_EMOJI.has(emoji) ? buildSpinningMotion() : buildDecorationMotion(orders[next++ % orders.length]),
+  );
+};
+
+// Позиции слотов: углы не смещаем, у остальных смещение до jitter (vw, vh)
+const DECORATION_SLOTS = [
+  { className: 'top-14 left-10' },
+  { className: 'top-24 right-20' },
+  { className: 'bottom-10 left-10' },
+  { className: 'bottom-14 right-14' },
+  { className: 'top-[19%] left-[6%] lg:top-[36%] lg:left-[10%]', jitter: true },
+  { className: 'top-[14%] left-[44%] lg:top-[62%] lg:left-[14%]', jitter: true },
+  { className: 'bottom-[17%] right-[30%] lg:bottom-auto lg:top-1/2 lg:right-[11%]', jitter: true },
+  { className: 'bottom-12 left-1/2 -translate-x-1/2', jitter: true },
+  { className: 'top-14 left-[26%] hidden sm:block', jitter: true },
+  { className: 'top-14 right-[28%] hidden sm:block', jitter: true },
+];
+
+const DECORATION_JITTER = { x: 2.5, y: 2 };
+
+const DECORATION_POOL = [
+  // были в 2026
+  '✨', '👾', '🥂', '🎁', '🦾', '🎄', '❄️',
+  // были в 2025
+  '🎮', '⭐',
+  // новые
+  '🔮', '🛸', '🕹️', '🪄', '🔭', '🪩', '⛄', '🔔', '🕯️', '🍊', '🚀', '🍎', '🤖',
+  // ещё звёзды
+  '🌟', '💫',
+];
+
+// Набор для старых ссылок без сохранённых значков
+const DEFAULT_DECORATIONS: Decoration[] = ['✨', '🎁', '❄️', '🎄', '👾', '🥂', '🦾', '🚀', '🔮', '🛸'].map(emoji => ({
+  emoji,
+  dx: 0,
+  dy: 0,
+}));
+
+const roundOffset = (value: number) => Math.round(value * 100) / 100;
+
+const createDecorations = (): Decoration[] =>
+  shuffle(DECORATION_POOL)
+    .slice(0, DECORATION_SLOTS.length)
+    .map((emoji, index) => ({
+      emoji,
+      dx: 'jitter' in DECORATION_SLOTS[index] ? roundOffset(randomBetween(-1, 1)) : 0,
+      dy: 'jitter' in DECORATION_SLOTS[index] ? roundOffset(randomBetween(-1, 1)) : 0,
+    }));
+
+const parseDecorations = (value: unknown): Decoration[] | null => {
+  if (!Array.isArray(value) || value.length !== DECORATION_SLOTS.length) return null;
+  const decorations: Decoration[] = [];
+  for (const item of value) {
+    if (!item || !DECORATION_POOL.includes(item.emoji) || !Number.isFinite(item.dx) || !Number.isFinite(item.dy)) {
+      return null;
+    }
+    decorations.push({ emoji: item.emoji, dx: Math.max(-1, Math.min(1, item.dx)), dy: Math.max(-1, Math.min(1, item.dy)) });
+  }
+  return decorations;
+};
+
+// Читаем значки синхронно, чтобы набор не мигал после загрузки: из ссылки, иначе из LS, иначе новый случайный
+const loadDecorations = (): Decoration[] => {
+  try {
+    const sharedData = new URLSearchParams(window.location.search).get('data');
+    const raw = sharedData ?? localStorage.getItem('yearReview2026');
+    if (raw) {
+      const saved = parseDecorations(JSON.parse(decodeBase64(raw)).decorations);
+      if (saved) return saved;
+      if (sharedData) return DEFAULT_DECORATIONS;
+    }
+  } catch {
+    // Битые данные: берём случайный набор
+  }
+  return createDecorations();
+};
+
+
+interface Star {
+  left: number;
+  top: number;
+  size: number;
+  min: number;
+  max: number;
+  duration: number;
+  delay: number;
+}
+
+const STAR_COUNT = 70;
+
+// Размеры в пикселях: мелких много, крупных несколько
+const createStars = (): Star[] =>
+  Array.from({ length: STAR_COUNT }, () => {
+    const roll = Math.random();
+    const size = roll < 0.65 ? 2 : roll < 0.92 ? 3 : 4;
+    const max = randomBetween(0.3, 0.55) + (size - 2) * 0.08;
+    const duration = randomBetween(12, 28);
+    return {
+      left: Math.random() * 100,
+      top: Math.random() * 100,
+      size,
+      min: randomBetween(0.05, 0.12),
+      max,
+      duration,
+      delay: -Math.random() * duration,
+    };
+  });
+
+// Едва заметное небо за контентом: звёзды медленно разгораются и гаснут
+const StarField = () => {
+  const [stars] = useState(createStars);
+
+  return (
+    <div className="pointer-events-none fixed inset-0" aria-hidden="true">
+      {stars.map((star, index) => (
+        <span
+          key={index}
+          className="pixel-star"
+          style={
+            {
+              left: `${star.left}%`,
+              top: `${star.top}%`,
+              width: star.size,
+              height: star.size,
+              '--star-min': star.min,
+              '--star-max': star.max,
+              animationDuration: `${star.duration}s`,
+              animationDelay: `${star.delay}s`,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </div>
+  );
+};
+
 // Боковые эмодзи показываем только там, где поля свободны от центральной колонки
-const AnimatedDecorations = () => {
-  const [motions] = useState(() => DECORATIONS.map(createDecorationMotion));
+const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => {
+  const emojiKey = decorations.map(decoration => decoration.emoji).join('');
+  const motions = useMemo(() => createDecorationMotions(decorations), [emojiKey]);
 
   return (
     <>
-      {DECORATIONS.map(({ emoji, className }, index) => (
-        <motion.div key={emoji} {...motions[index]} className={className}>
-          {emoji}
-        </motion.div>
+      <StarField />
+      {decorations.map(({ emoji, dx, dy }, index) => (
+        <div
+          key={index}
+          className={`absolute ${DECORATION_SLOTS[index].className}`}
+          style={{ marginLeft: `${dx * DECORATION_JITTER.x}vw`, marginTop: `${dy * DECORATION_JITTER.y}vh` }}
+        >
+          <div style={motions[index]} className="text-6xl opacity-30">
+            {emoji}
+          </div>
+        </div>
       ))}
-      <motion.div
-        animate={{ scale: [1, 1.25, 1], rotate: [0, 360] }}
-        transition={{
-          scale: { duration: 3, repeat: Infinity },
-          rotate: { duration: 30, repeat: Infinity, ease: 'linear' },
-        }}
-        className="absolute bottom-6 left-6 text-6xl opacity-30"
-      >
-        ❄️
-      </motion.div>
     </>
   );
 };
@@ -214,6 +407,7 @@ export default function App() {
   const [isInitialized, setIsInitialized] = useState(false);
   const [viewModeQuestions, setViewModeQuestions] = useState<Question[]>(QUESTIONS);
   const [userName, setUserName] = useState<string>('');
+  const [decorations] = useState(loadDecorations);
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [previousYearUrl] = useState(getPreviousYearUrl);
@@ -342,6 +536,7 @@ export default function App() {
       questions: QUESTIONS,
       answers,
       custom: customQuestions,
+      decorations,
     };
     const encoded = encodeBase64(JSON.stringify(data));
     localStorage.setItem('yearReview2026', encoded);
@@ -422,6 +617,7 @@ export default function App() {
       questions: QUESTIONS,
       answers,
       custom: customQuestions,
+      decorations,
     };
     const encoded = encodeBase64(JSON.stringify(data));
     const url = `${window.location.origin}${window.location.pathname}?data=${encoded}`;
@@ -491,16 +687,7 @@ export default function App() {
   if (showResults) {
     return (
       <div className="min-h-screen bg-[#0a0a1a] text-white relative overflow-hidden">
-        {/* Декоративные элементы */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-10 left-10 text-6xl opacity-20">✨</div>
-          <div className="absolute top-[36%] left-[10%] hidden text-6xl opacity-20 xl:block">👾</div>
-          <div className="absolute top-[62%] left-[14%] hidden text-6xl opacity-20 xl:block">🥂</div>
-          <div className="absolute top-20 right-20 text-6xl opacity-20">🎁</div>
-          <div className="absolute top-1/2 right-[11%] hidden text-6xl opacity-20 xl:block">🦾</div>
-          <div className="absolute bottom-20 left-20 text-6xl opacity-20">❄️</div>
-          <div className="absolute bottom-10 right-10 text-6xl opacity-20">🎄</div>
-        </div>
+        <AnimatedDecorations decorations={decorations} />
 
         <div className="container mx-auto px-4 py-12 max-w-4xl relative z-10">
           <motion.h1
@@ -624,7 +811,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
-      <AnimatedDecorations />
+      <AnimatedDecorations decorations={decorations} />
 
       <div className="w-full max-w-3xl relative z-10">
         <AnimatePresence mode="wait" initial={false} custom={direction}>
