@@ -237,20 +237,30 @@ const createDecorationMotions = (decorations: Decoration[]) => {
   );
 };
 
-// Размер значка (доля от базового) и точка внутри подслота выбираются при каждой загрузке и не сохраняются
+// Генератор псевдослучайных чисел с зерном: звёзды и размеры значков однозначно определяются набором значков
+const createRandom = (seed: string) => {
+  let hash = 1779033703;
+  for (let i = 0; i < seed.length; i++) {
+    hash = Math.imul(hash ^ seed.charCodeAt(i), 3432918353);
+    hash = (hash << 13) | (hash >>> 19);
+  }
+  let state = hash >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+// Размер значка — доля от базового, одна из пяти градаций; выбирается по зерну, чтобы не прыгал при обновлении страницы
 const ICON_SCALES = [0.8, 0.85, 0.9, 0.95, 1];
 
-interface Look {
-  scale: number;
-  ux: number;
-  uy: number;
-}
-
-const createLook = (): Look => ({
-  scale: ICON_SCALES[Math.floor(Math.random() * ICON_SCALES.length)],
-  ux: Math.random(),
-  uy: Math.random(),
-});
+const createScales = (decorations: Decoration[]): number[] => {
+  const random = createRandom(`scale:${serializeDecorations(decorations)}`);
+  return decorations.map(() => ICON_SCALES[Math.floor(random() * ICON_SCALES.length)]);
+};
 
 // Слоты: углы (0–3), по три слева (4–6) и справа (7–9) сверху вниз, по три сверху (10–12) и снизу (13–15) слева направо.
 // Геометрия считается в computeDecorationLayout по размеру окна
@@ -389,28 +399,24 @@ const useViewport = (): Viewport => {
   return viewport;
 };
 
-// Центр значка случайно внутри подслота, по возможности не ближе половины размера значка к краю слота
-const placeCenter = (start: number, length: number, cell: number, size: number, u: number) => {
+// Центр значка в центре подслота, но не ближе половины размера значка к краю слота
+const placeCenter = (start: number, length: number, cell: number, size: number) => {
   const allowedLow = start + size / 2;
   const allowedHigh = start + length - size / 2;
-  const cellLow = start + (cell * length) / 3;
-  const low = Math.max(cellLow, allowedLow);
-  const high = Math.min(cellLow + length / 3, allowedHigh);
-  if (low <= high) return low + u * (high - low);
   if (allowedLow > allowedHigh) return start + length / 2;
-  return Math.min(Math.max(cellLow + length / 6, allowedLow), allowedHigh);
+  return Math.min(Math.max(start + ((cell + 0.5) * length) / 3, allowedLow), allowedHigh);
 };
 
 // Стиль значка: подслот по коду 1–9, слот вне экрана или меньше значка скрываем
-const getDecorationStyle = (layout: DecorationLayout, slot: number, pos: number, look: Look): CSSProperties => {
-  const size = layout.iconSize * look.scale;
+const getDecorationStyle = (layout: DecorationLayout, slot: number, pos: number, scale: number): CSSProperties => {
+  const size = layout.iconSize * scale;
   const rect = isCornerSlot(slot)
     ? layout.corners[slot]
     : layout.slots[SLOT_SIDES[Math.floor((slot - CORNER_SLOTS.length) / 3)]][(slot - CORNER_SLOTS.length) % 3];
   if (rect.width < size || rect.height < size) return { display: 'none' };
   return {
-    left: placeCenter(rect.left, rect.width, (pos - 1) % 3, size, look.ux) - size / 2,
-    top: placeCenter(rect.top, rect.height, Math.floor((pos - 1) / 3), size, look.uy) - size / 2,
+    left: placeCenter(rect.left, rect.width, (pos - 1) % 3, size) - size / 2,
+    top: placeCenter(rect.top, rect.height, Math.floor((pos - 1) / 3), size) - size / 2,
     width: size,
     height: size,
   };
@@ -512,29 +518,36 @@ interface Star {
 const STAR_COUNT = 70;
 
 // Размеры в пикселях: мелких много, крупных несколько
-const createStars = (): Star[] =>
-  Array.from({ length: STAR_COUNT }, () => {
-    const roll = Math.random();
+const createStars = (seed: string): Star[] => {
+  const random = createRandom(`stars:${seed}`);
+  const between = (min: number, max: number) => min + random() * (max - min);
+  return Array.from({ length: STAR_COUNT }, () => {
+    const roll = random();
     const size = roll < 0.65 ? 2 : roll < 0.92 ? 3 : 4;
-    const max = randomBetween(0.3, 0.55) + (size - 2) * 0.08;
-    const duration = randomBetween(12, 28);
+    const max = between(0.3, 0.55) + (size - 2) * 0.08;
+    const duration = between(12, 28);
     return {
-      left: Math.random() * 100,
-      top: Math.random() * 100,
+      left: random() * 100,
+      top: random() * 100,
       size,
-      min: randomBetween(0.05, 0.12),
+      min: between(0.05, 0.12),
       max,
       duration,
-      delay: -Math.random() * duration,
+      delay: -random() * duration,
     };
   });
+};
 
 // Едва заметное небо за контентом: звёзды медленно разгораются и гаснут
-const StarField = () => {
-  const [stars] = useState(createStars);
+const StarField = ({ seed, visible, fadeMs }: { seed: string; visible: boolean; fadeMs: number }) => {
+  const stars = useMemo(() => createStars(seed), [seed]);
 
   return (
-    <div className="pointer-events-none fixed inset-0" aria-hidden="true">
+    <div
+      className="pointer-events-none fixed inset-0"
+      style={{ opacity: visible ? 1 : 0, transition: `opacity ${fadeMs}ms ease-in-out` }}
+      aria-hidden="true"
+    >
       {stars.map((star, index) => (
         <span
           key={index}
@@ -568,7 +581,9 @@ const DECORATION_SWAP_TOTAL_MS = 1000;
 const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => {
   const [shown, setShown] = useState(decorations);
   const [motions, setMotions] = useState(() => createDecorationMotions(decorations));
-  const [looks, setLooks] = useState(() => decorations.map(createLook));
+  const [scales, setScales] = useState(() => createScales(decorations));
+  const [starSeed, setStarSeed] = useState(() => serializeDecorations(decorations));
+  const [starsVisible, setStarsVisible] = useState(true);
   const [fading, setFading] = useState<Set<number>>(new Set());
   const initialDecorations = useRef(decorations);
   const layout = computeDecorationLayout(useViewport());
@@ -582,7 +597,7 @@ const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => 
       window.setTimeout(() => {
         setShown(prev => prev.map((item, index) => (index === slot ? decorations[slot] : item)));
         setMotions(prev => prev.map((item, index) => (index === slot ? createMotion(decorations[slot].emoji) : item)));
-        setLooks(prev => prev.map((item, index) => (index === slot ? createLook() : item)));
+        setScales(prev => prev.map((item, index) => (index === slot ? createScales(decorations)[slot] : item)));
         setFading(prev => {
           const next = new Set(prev);
           next.delete(slot);
@@ -590,12 +605,21 @@ const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => 
         });
       }, order * step + DECORATION_FADE_MS),
     ]);
+    // Звёзды гаснут за первую половину смены значков, в середине переставляются и зажигаются ко времени последней замены
+    const starFadeMs = (DECORATION_SWAP_TOTAL_MS + DECORATION_FADE_MS) / 2;
+    setStarsVisible(false);
+    timers.push(
+      window.setTimeout(() => {
+        setStarSeed(serializeDecorations(decorations));
+        setStarsVisible(true);
+      }, starFadeMs),
+    );
     return () => timers.forEach(window.clearTimeout);
   }, [decorations]);
 
   return (
     <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-      <StarField />
+      <StarField seed={starSeed} visible={starsVisible} fadeMs={(DECORATION_SWAP_TOTAL_MS + DECORATION_FADE_MS) / 2} />
       {DEBUG_SLOTS &&
         [...layout.corners, ...Object.values(layout.slots).flat()].map((box, index) => (
           <Fragment key={`debug-${index}`}>
@@ -613,12 +637,12 @@ const AnimatedDecorations = ({ decorations }: { decorations: Decoration[] }) => 
           key={index}
           className="absolute"
           style={{
-            ...getDecorationStyle(layout, slot, pos, looks[index]),
+            ...getDecorationStyle(layout, slot, pos, scales[index]),
             opacity: fading.has(index) ? 0 : 1,
             transition: `opacity ${DECORATION_FADE_MS}ms ease-in-out`,
           }}
         >
-          <div style={{ ...motions[index], fontSize: layout.iconSize * looks[index].scale, lineHeight: 1 }} className="text-center opacity-30">
+          <div style={{ ...motions[index], fontSize: layout.iconSize * scales[index], lineHeight: 1 }} className="text-center opacity-30">
             {emoji}
           </div>
         </div>
@@ -639,6 +663,7 @@ export default function App() {
   const [viewMode, setViewMode] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
   const [showSharePopup, setShowSharePopup] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [direction, setDirection] = useState(1);
   const [isInitialized, setIsInitialized] = useState(false);
   const [viewModeQuestions, setViewModeQuestions] = useState<Question[]>(QUESTIONS);
@@ -785,6 +810,22 @@ export default function App() {
       newAnswers[index] = value;
       return { ...prev, [questionId]: newAnswers };
     });
+  };
+
+  // Что-то уже заполнено: есть записи шагов (в том числе пропуск) или свои номинации
+  const hasProgress = Object.keys(answers).length > 0 || customQuestions.length > 0;
+
+  // Сбрасываем имя, ответы и свои номинации, значки остаются
+  const handleReset = () => {
+    setUserName('');
+    setAnswers({});
+    setCustomQuestions([]);
+    setCurrentStep(0);
+    setIsCustomStep(false);
+    setCustomInputCount(0);
+    setTempCustomQuestion('');
+    setTempCustomAnswer('');
+    setShowResetConfirm(false);
   };
 
   const handleNext = () => {
@@ -1049,6 +1090,41 @@ export default function App() {
     <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
       <AnimatedDecorations decorations={decorations} />
 
+      {showResetConfirm && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+          onClick={() => setShowResetConfirm(false)}
+        >
+          <motion.div
+            initial={{ scale: 0.8 }}
+            animate={{ scale: 1 }}
+            className="bg-[#1a1a3e] border-4 border-[#ffd700] p-8 max-w-lg w-full"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="pixel-question text-[#ffd700] mb-4">Сбросить всё?</h3>
+            <p className="pixel-answer text-white/80">Ваше имя, ответы и свои номинации будут удалены. Значки останутся.</p>
+            <div className="flex flex-wrap gap-4 mt-6">
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="pixel-button flex-1 bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 border-2 border-[#c8c8e0]"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="pixel-button flex-1 bg-transparent hover:bg-[#2a2a5e] text-white px-6 py-3 border-2 border-[#ffd700]"
+              >
+                Удалить
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+
       <div className="w-full max-w-3xl relative z-10">
         <AnimatePresence mode="wait" initial={false} custom={direction}>
           {showWelcome ? (
@@ -1143,12 +1219,21 @@ export default function App() {
                     title="Поменять значки"
                     className="pixel-button input-side-button flex items-center justify-center bg-[#1a1a3e] hover:bg-[#2a2a5e] text-[#ffd700] border-4 border-[#5a5aa8] transition-all"
                   >
-                    <Sparkles size={28} />
+                    <Sparkles size={40} />
                   </button>
                 </div>
               </div>
 
-              <div className="flex justify-center mt-12">
+              <div className="flex flex-wrap items-center justify-center gap-4 mt-12">
+                {hasProgress && (
+                  <button
+                    type="button"
+                    onClick={() => setShowResetConfirm(true)}
+                    className="pixel-button bg-transparent hover:bg-[#2a2a5e] text-white/80 px-6 py-4 border-4 border-[#5a5aa8] transition-all"
+                  >
+                    Сбросить всё
+                  </button>
+                )}
                 <button
                   onClick={handleNameSubmit}
                   disabled={!userName.trim()}
