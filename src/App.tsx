@@ -518,6 +518,8 @@ const parseAppData = (raw: string | null): AppData | null => {
 };
 
 const readSharedData = (): AppData | null => parseAppData(new URLSearchParams(window.location.search).get('data'));
+const hasUnknownSharedData = (): boolean =>
+  new URLSearchParams(window.location.search).has('data') && !readSharedData();
 const readStoredData = (): AppData | null => parseAppData(localStorage.getItem(STORAGE_KEY));
 
 // Идентификатор формы создаётся один раз и живёт, пока жив LS; он короткий, чтобы не раздувать ссылку
@@ -843,6 +845,7 @@ export default function App() {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [direction, setDirection] = useState(1);
   const [isInitialized, setIsInitialized] = useState(false);
+  const [isUnknownLink] = useState(hasUnknownSharedData);
   const [viewModeQuestions, setViewModeQuestions] = useState<Question[]>(QUESTIONS);
   const [userName, setUserName] = useState<string>('');
   const [decorations, setDecorations] = useState(loadDecorations);
@@ -886,6 +889,9 @@ export default function App() {
   }, [previousYearUrl]);
 
   useEffect(() => {
+    // Ссылка неизвестного формата: ничего не загружаем и не сохраняем, показываем экран с сообщением
+    if (isUnknownLink) return;
+
     const shared = readSharedData();
 
     if (shared) {
@@ -902,11 +908,6 @@ export default function App() {
       setViewModeQuestions(shared.questions ?? QUESTIONS);
       setIsInitialized(true);
       return;
-    }
-
-    // Параметр data другого года, формата или битый: игнорируем его и убираем из адреса
-    if (new URLSearchParams(window.location.search).has('data')) {
-      window.history.replaceState(null, '', window.location.pathname);
     }
 
     const stored = readStoredData();
@@ -1177,6 +1178,29 @@ export default function App() {
       handleNameSubmit();
     }
   };
+
+  if (isUnknownLink) {
+    return (
+      <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
+        <AnimatedDecorations decorations={decorations} starSeed={starSeed} />
+        <motion.div
+          initial={{ opacity: 0, y: -20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-3xl relative z-10 bg-[#1a1a3e] border-4 border-[#4a4aff] pixel-border p-8 text-center"
+        >
+          <h1 className="pixel-question text-[#ffd700] mb-6">Неизвестный формат ссылки</h1>
+          <p className="pixel-answer text-white/80 mb-6">Эту ссылку не получится открыть: она создана в другой версии итогов или повреждена.</p>
+          <p className="pixel-answer text-white/80 mb-8">Зато можно спокойно подвести итоги этого года.</p>
+          <a
+            href={window.location.pathname}
+            className="pixel-button inline-block bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 border-2 border-[#c8c8e0]"
+          >
+            Подвести итоги года
+          </a>
+        </motion.div>
+      </div>
+    );
+  }
 
   if (showResults) {
     return (
