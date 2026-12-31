@@ -98,6 +98,18 @@ const getPreviousYearUrl = (): string | null => {
   }
 };
 
+// Имя из итогов 2025 подставляем в приветствие, если своего имени в 2026 ещё нет
+const getPreviousYearName = (): string => {
+  try {
+    const saved = localStorage.getItem(PREVIOUS_YEAR_STORAGE_KEY);
+    if (saved === null) return '';
+    const name = (JSON.parse(decodeBase64(saved)) as AppData).userName;
+    return typeof name === 'string' ? name.trim() : '';
+  } catch {
+    return '';
+  }
+};
+
 // Включение и выключение «лампового экрана»: точка вспыхивает, потом разворачивается линия, потом экран
 const BANNER_SPARK_VARIANTS = {
   off: { opacity: 0, scale: 0.5 },
@@ -941,6 +953,11 @@ export default function App() {
         }
       }
     }
+
+    // Ничего ещё не заполнено: подставляем имя из итогов 2025
+    const isEmpty =
+      !stored || (!stored.userName?.trim() && !Object.values(stored.answers ?? {}).some(a => filledAnswers(a).length > 0) && !stored.custom?.length);
+    if (isEmpty) setUserName(getPreviousYearName());
     setIsInitialized(true);
   }, []);
 
