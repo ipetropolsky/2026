@@ -901,7 +901,8 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [previousYearUrl]);
 
-  useEffect(() => {
+  // Layout-эффект: загруженное состояние попадает в первый показанный кадр, без вспышки приветствия
+  useLayoutEffect(() => {
     // Ссылка неизвестного формата: ничего не загружаем и не сохраняем, показываем экран с сообщением
     if (isUnknownLink) return;
 
@@ -1474,7 +1475,7 @@ export default function App() {
       )}
 
       <div className="w-full max-w-3xl relative z-10">
-        <AnimatePresence mode="wait" initial={false} custom={direction}>
+        <AnimatePresence key={isInitialized ? 'ready' : 'loading'} mode="wait" initial={false} custom={direction}>
           {showWelcome ? (
         <motion.div
             key="welcome"
