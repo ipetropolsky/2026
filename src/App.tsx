@@ -87,12 +87,12 @@ const isSurveyCompleted = (data: AppData): boolean => {
   return questions.every(question => (data.answers?.[question.id] ?? []).length > 0);
 };
 
-// В LS лежит тот же base64, что и в ?data=, поэтому ссылка ведёт сразу на результаты. Без законченного опроса баннера нет
+// Ссылка без ?data: 2025 сам читает свой LS (тот же origin). Без законченного опроса баннера нет
 const getPreviousYearUrl = (): string | null => {
   try {
     const saved = localStorage.getItem(PREVIOUS_YEAR_STORAGE_KEY);
     if (saved === null || !isSurveyCompleted(JSON.parse(decodeBase64(saved)))) return null;
-    return `${PREVIOUS_YEAR_PATH}?data=${saved}`;
+    return PREVIOUS_YEAR_PATH;
   } catch {
     return null;
   }
