@@ -65,6 +65,34 @@ body {
   width: calc(3rem + 8px + 1.6 * clamp(1rem, 2.5vw, 1.5rem));
 }
 
+/* Номер строки: сидит поверх инпута, под него в инпуте оставлен отступ слева (моноширинный шрифт: «1. » = 3em) */
+.pixel-input.pixel-input--numbered {
+  padding-left: calc(1rem + 3em) !important;
+}
+
+.pixel-input-number {
+  position: absolute;
+  top: 50%;
+  left: calc(4px + 1rem);
+  transform: translateY(-50%);
+  pointer-events: none;
+  font-family: "Press Start 2P", cursive;
+  font-size: clamp(1rem, 2.5vw, 1.5rem);
+  line-height: 1.6;
+  color: #ffffff4d;
+  transition: color .2s;
+}
+
+.pixel-input-number--filled {
+  color: #fff;
+}
+
+@media (width <= 640px) {
+  .pixel-input-number {
+    font-size: .875rem;
+  }
+}
+
 /* Место под крестик удаления строки справа */
 .pixel-input.pixel-input--removable {
   padding-right: 3.5rem !important;

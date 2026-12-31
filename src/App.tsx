@@ -805,11 +805,16 @@ const AnswerLines = ({
             type="text"
             value={values[index] && values[index] !== '-' ? values[index] : ''}
             onChange={e => onChange(index, e.target.value)}
-            className={`pixel-input w-full bg-[#1a1a3e] text-white border-4 ${borderClass} ${count === 1 ? 'p-6' : 'p-4'} ${index >= minLines ? 'pixel-input--removable' : ''} focus:border-[#ffd700] outline-none`}
-            placeholder={count === 1 ? 'Ваш ответ...' : `${index + 1}. Вариант`}
+            className={`pixel-input w-full bg-[#1a1a3e] text-white border-4 ${borderClass} ${count === 1 ? 'p-6' : 'p-4'} ${index >= minLines ? 'pixel-input--removable' : ''} ${count > 1 ? 'pixel-input--numbered' : ''} focus:border-[#ffd700] outline-none`}
+            placeholder={count === 1 ? 'Ваш ответ...' : 'Вариант'}
             autoFocus={autoFocus && index === 0}
             onKeyPress={e => e.key === 'Enter' && onEnter?.(count)}
           />
+          {count > 1 && (
+            <span className={`pixel-input-number ${values[index] && values[index] !== '-' ? 'pixel-input-number--filled' : ''}`} aria-hidden="true">
+              {index + 1}.
+            </span>
+          )}
           {index >= minLines && (
             <button
               type="button"
