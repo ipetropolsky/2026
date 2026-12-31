@@ -1546,17 +1546,14 @@ export default function App() {
 
             <div className="space-y-8">
               <div>
-                <div className="mb-4 text-center">
-                  <label className="pixel-question text-[#ffd700]">
-                    Как вас зовут?
-                  </label>
-                </div>
                 <div className="flex items-stretch gap-3">
                   <input
                     type="text"
                     value={userName}
                     onChange={e => setUserName(e.target.value)}
                     className="pixel-input min-w-0 flex-1 bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
+                    placeholder="Введите ваше имя..."
+                    aria-label="Как вас зовут?"
                     autoFocus
                     onKeyPress={handleKeyPressName}
                   />
