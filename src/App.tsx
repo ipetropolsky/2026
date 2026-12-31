@@ -1545,7 +1545,7 @@ export default function App() {
 
             <div className="space-y-8">
               <div>
-                <div className="mb-4">
+                <div className="mb-4 text-center">
                   <label className="pixel-question text-[#ffd700]">
                     Как вас зовут?
                   </label>
