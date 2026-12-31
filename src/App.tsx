@@ -704,6 +704,70 @@ const AnimatedDecorations = ({
   );
 };
 
+const MAX_ANSWER_LINES = 5;
+
+// Список полей ответа: ответ всегда массив, minLines задаёт, сколько полей показано по умолчанию, кнопка добавляет ещё
+const AnswerLines = ({
+  values,
+  minLines,
+  onChange,
+  onAdd,
+  onEnter,
+  borderClass,
+  autoFocus,
+}: {
+  values: string[];
+  minLines: number;
+  onChange: (index: number, value: string) => void;
+  onAdd: (newIndex: number) => void;
+  onEnter?: (count: number) => void;
+  borderClass: string;
+  autoFocus?: boolean;
+}) => {
+  const count = Math.min(Math.max(minLines, values.length), MAX_ANSWER_LINES);
+  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const pendingFocus = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (pendingFocus.current !== null) {
+      inputRefs.current[pendingFocus.current]?.focus();
+      pendingFocus.current = null;
+    }
+  }, [count]);
+
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: count }, (_, index) => (
+        <input
+          key={index}
+          ref={element => {
+            inputRefs.current[index] = element;
+          }}
+          type="text"
+          value={values[index] && values[index] !== '-' ? values[index] : ''}
+          onChange={e => onChange(index, e.target.value)}
+          className={`pixel-input w-full bg-[#1a1a3e] text-white border-4 ${borderClass} ${count === 1 ? 'p-6' : 'p-4'} focus:border-[#ffd700] outline-none`}
+          placeholder={count === 1 ? 'Ваш ответ...' : `${index + 1}. Вариант`}
+          autoFocus={autoFocus && index === 0}
+          onKeyPress={e => e.key === 'Enter' && onEnter?.(count)}
+        />
+      ))}
+      {count < MAX_ANSWER_LINES && (
+        <button
+          type="button"
+          onClick={() => {
+            pendingFocus.current = count;
+            onAdd(count);
+          }}
+          className={`pixel-button bg-[#0a0a1a] hover:bg-[#2a2a5e] text-white/80 px-4 py-3 border-2 ${borderClass} transition-all`}
+        >
+          Добавить строку
+        </button>
+      )}
+    </div>
+  );
+};
+
 export default function App() {
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Answers>({});
@@ -713,7 +777,8 @@ export default function App() {
   const customTitleRef = useRef<HTMLInputElement>(null);
   const [showUnsavedCustom, setShowUnsavedCustom] = useState(false);
   const [tempCustomQuestion, setTempCustomQuestion] = useState('');
-  const [tempCustomAnswer, setTempCustomAnswer] = useState('');
+  const [tempCustomAnswers, setTempCustomAnswers] = useState<string[]>(['']);
+  const tempCustomAnswer = tempCustomAnswers.filter(a => a.trim()).join(' / ');
   const [showResults, setShowResults] = useState(false);
   const [viewMode, setViewMode] = useState(false);
   const [shareUrl, setShareUrl] = useState('');
@@ -860,10 +925,17 @@ export default function App() {
     localStorage.setItem('yearReview2026', encoded);
   };
 
+  const handleAddAnswerLine = (questionId: number, newIndex: number) => {
+    setAnswers(prev => {
+      const next = Array.from({ length: newIndex + 1 }, (_, i) => prev[questionId]?.[i] ?? '');
+      return { ...prev, [questionId]: next };
+    });
+  };
+
   const handleAnswerChange = (questionId: number, value: string, index: number = 0) => {
     setAnswers(prev => {
       const currentAnswers = prev[questionId] || [];
-      const newAnswers = [...currentAnswers];
+      const newAnswers = Array.from({ length: Math.max(currentAnswers.length, index + 1) }, (_, i) => currentAnswers[i] ?? '');
       newAnswers[index] = value;
       return { ...prev, [questionId]: newAnswers };
     });
@@ -898,7 +970,7 @@ export default function App() {
     setCurrentStep(0);
     setIsCustomStep(false);
     setTempCustomQuestion('');
-    setTempCustomAnswer('');
+    setTempCustomAnswers(['']);
     setShowResetConfirm(false);
   };
 
@@ -954,10 +1026,11 @@ export default function App() {
   };
 
   const handleAddCustomQuestion = () => {
-    if (tempCustomQuestion.trim() && tempCustomAnswer.trim()) {
-      setCustomQuestions(prev => [...prev, { question: tempCustomQuestion, answer: [tempCustomAnswer] }]);
+    if (tempCustomQuestion.trim() && tempCustomAnswer) {
+      const filled = tempCustomAnswers.map(a => a.trim()).filter(Boolean);
+      setCustomQuestions(prev => [...prev, { question: tempCustomQuestion, answer: filled }]);
       setTempCustomQuestion('');
-      setTempCustomAnswer('');
+      setTempCustomAnswers(['']);
       customTitleRef.current?.focus();
     }
   };
@@ -1096,8 +1169,8 @@ export default function App() {
                   className="bg-[#1a1a3e] border-4 border-[#ffd700] p-6 pixel-border"
                 >
                   <h3 className="pixel-question text-[#ffd700] mb-4">🏆 {question.text}</h3>
-                  {question.type === 'single' ? (
-                    <p className="pixel-answer text-white">{answer[0]}</p>
+                  {question.type === 'single' && answer.filter(a => a && a.trim()).length === 1 ? (
+                    <p className="pixel-answer text-white">{answer.find(a => a && a.trim())}</p>
                   ) : (
                     <ol className="space-y-2">
                       {answer.filter(a => a && a.trim()).map((ans, i) => (
@@ -1120,7 +1193,17 @@ export default function App() {
                 className="bg-[#1a1a3e] border-4 border-[#ff69b4] p-6 pixel-border"
               >
                 <h3 className="pixel-question text-[#ff69b4] mb-4">✨ {custom.question}</h3>
-                <p className="pixel-answer text-white">{custom.answer[0]}</p>
+                {custom.answer.length > 1 ? (
+                  <ol className="space-y-2">
+                    {custom.answer.map((line, i) => (
+                      <li key={i} className="pixel-answer text-white">
+                        {i + 1}. {line}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="pixel-answer text-white">{custom.answer[0]}</p>
+                )}
               </motion.div>
             ))}
           </div>
@@ -1399,30 +1482,16 @@ export default function App() {
               </div>
 
               <div className="space-y-4">
-                {currentQuestion?.type === 'single' ? (
-                  <input
-                    type="text"
-                    value={answers[currentQuestion.id]?.[0] || ''}
-                    onChange={e => handleAnswerChange(currentQuestion.id, e.target.value, 0)}
-                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
-                    placeholder="Ваш ответ..."
+                {currentQuestion && (
+                  <AnswerLines
+                    values={answers[currentQuestion.id] || []}
+                    minLines={currentQuestion.type === 'multiple' ? 3 : 1}
+                    onChange={(index, value) => handleAnswerChange(currentQuestion.id, value, index)}
+                    onAdd={newIndex => handleAddAnswerLine(currentQuestion.id, newIndex)}
+                    onEnter={count => count === 1 && handleNext()}
+                    borderClass="border-[#5a5aa8]"
                     autoFocus
-                    onKeyPress={e => handleKeyPress(e, currentQuestion.id)}
                   />
-                ) : (
-                  <div className="space-y-3">
-                    {[0, 1, 2].map(index => (
-                      <input
-                        key={index}
-                        type="text"
-                        value={answers[currentQuestion!.id]?.[index] || ''}
-                        onChange={e => handleAnswerChange(currentQuestion!.id, e.target.value, index)}
-                        className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-4 focus:border-[#ffd700] outline-none"
-                        placeholder={`${index + 1}. Вариант`}
-                        autoFocus={index === 0}
-                      />
-                    ))}
-                  </div>
                 )}
               </div>
 
@@ -1473,17 +1542,25 @@ export default function App() {
                     placeholder="Название номинации..."
                     autoFocus
                   />
-                  <input
-                    type="text"
-                    value={tempCustomAnswer}
-                    onChange={e => setTempCustomAnswer(e.target.value)}
-                    className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#b0709a] p-6 focus:border-[#ffd700] outline-none"
-                    placeholder="Ваш ответ..."
-                    onKeyPress={e => e.key === 'Enter' && handleAddCustomQuestion()}
+                  <AnswerLines
+                    values={tempCustomAnswers}
+                    minLines={1}
+                    onChange={(index, value) =>
+                      setTempCustomAnswers(prev => {
+                        const next = [...prev];
+                        next[index] = value;
+                        return next;
+                      })
+                    }
+                    onAdd={newIndex =>
+                      setTempCustomAnswers(prev => Array.from({ length: newIndex + 1 }, (_, i) => prev[i] ?? ''))
+                    }
+                    onEnter={handleAddCustomQuestion}
+                    borderClass="border-[#b0709a]"
                   />
                   <button
                     onClick={handleAddCustomQuestion}
-                    disabled={!tempCustomQuestion.trim() || !tempCustomAnswer.trim()}
+                    disabled={!tempCustomQuestion.trim() || !tempCustomAnswer}
                     className="pixel-button bg-[#b0709a] hover:bg-[#c088aa] disabled:bg-[#3c2940] disabled:border-[#434355] disabled:text-[#5b5b6c] disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] w-full transition-all hover:scale-105"
                   >
                     Сохранить номинацию
@@ -1498,7 +1575,12 @@ export default function App() {
                     <div key={idx} className="flex items-center gap-4 bg-[#1a1a3e] border-2 border-[#ff69b4] p-4">
                       <div className="flex-1 min-w-0 break-words">
                         <div className="pixel-answer text-[#ff69b4]">{cq.question}</div>
-                        <div className="pixel-answer text-white/80 text-sm mt-1">{cq.answer[0]}</div>
+                        {cq.answer.map((line, i) => (
+                          <div key={i} className="pixel-answer text-white/80 text-sm mt-1">
+                            {cq.answer.length > 1 ? `${i + 1}. ` : ''}
+                            {line}
+                          </div>
+                        ))}
                       </div>
                       <button
                         type="button"
