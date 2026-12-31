@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, Fragment, type CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Share2, Sparkles } from 'lucide-react';
+import { Share2, Sparkles, Shuffle } from 'lucide-react';
 
 // Функции для правильной работы с Unicode в base64
 const encodeBase64 = (str: string): string => {
@@ -1565,9 +1565,9 @@ export default function App() {
                     }}
                     aria-label="Поменять значки"
                     title="Поменять значки"
-                    className="pixel-button input-side-button flex items-center justify-center bg-[#1a1a3e] hover:bg-[#2a2a5e] text-[#ffd700] border-4 border-[#5a5aa8] transition-all"
+                    className="pixel-button input-side-button flex items-center justify-center bg-[#5a5aa8] hover:bg-[#7070b8] text-white border-4 border-[#c8c8e0] transition-all hover:scale-105"
                   >
-                    <Sparkles size={40} />
+                    <Shuffle size={40} />
                   </button>
                 </div>
               </div>
