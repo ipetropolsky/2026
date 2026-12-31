@@ -1557,7 +1557,6 @@ export default function App() {
                     value={userName}
                     onChange={e => setUserName(e.target.value)}
                     className="pixel-input min-w-0 flex-1 bg-[#1a1a3e] text-white border-4 border-[#5a5aa8] p-6 focus:border-[#ffd700] outline-none"
-                    placeholder="Введите ваше имя..."
                     autoFocus
                     onKeyPress={handleKeyPressName}
                   />
