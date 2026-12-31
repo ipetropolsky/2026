@@ -850,6 +850,7 @@ export default function App() {
   const [formId] = useState(() => readStoredData()?.id ?? createFormId());
   const [sharedData, setSharedData] = useState<AppData | null>(null);
   const [canEditShared, setCanEditShared] = useState(false);
+  const [hasOwnData, setHasOwnData] = useState(false);
   const [replaceConflicts, setReplaceConflicts] = useState<string[] | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -889,7 +890,9 @@ export default function App() {
 
     if (shared) {
       setSharedData(shared);
-      setCanEditShared(!!shared.id && readStoredData()?.id === shared.id);
+      const stored = readStoredData();
+      setCanEditShared(!!shared.id && stored?.id === shared.id);
+      setHasOwnData(!!stored && (Object.keys(stored.answers ?? {}).length > 0 || (stored.custom?.length ?? 0) > 0));
       setAnswers(shared.answers || {});
       setCustomQuestions(shared.custom || []);
       setUserName(shared.userName || '');
@@ -1267,7 +1270,7 @@ export default function App() {
                 className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
               >
                 <Sparkles className="inline mr-2" />
-                Подвести свои итоги
+                {hasOwnData ? 'К моим итогам' : 'Подвести свои итоги'}
               </button>
             ) : (
               <div className="flex flex-wrap justify-center gap-4">
