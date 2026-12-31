@@ -712,6 +712,7 @@ const AnswerLines = ({
   minLines,
   onChange,
   onAdd,
+  onRemove,
   onEnter,
   borderClass,
   autoFocus,
@@ -720,6 +721,7 @@ const AnswerLines = ({
   minLines: number;
   onChange: (index: number, value: string) => void;
   onAdd: (newIndex: number) => void;
+  onRemove: (index: number) => void;
   onEnter?: (count: number) => void;
   borderClass: string;
   autoFocus?: boolean;
@@ -738,19 +740,32 @@ const AnswerLines = ({
   return (
     <div className="space-y-3">
       {Array.from({ length: count }, (_, index) => (
-        <input
-          key={index}
-          ref={element => {
-            inputRefs.current[index] = element;
-          }}
-          type="text"
-          value={values[index] && values[index] !== '-' ? values[index] : ''}
-          onChange={e => onChange(index, e.target.value)}
-          className={`pixel-input w-full bg-[#1a1a3e] text-white border-4 ${borderClass} ${count === 1 ? 'p-6' : 'p-4'} focus:border-[#ffd700] outline-none`}
-          placeholder={count === 1 ? 'Ваш ответ...' : `${index + 1}. Вариант`}
-          autoFocus={autoFocus && index === 0}
-          onKeyPress={e => e.key === 'Enter' && onEnter?.(count)}
-        />
+        <div key={index} className="relative">
+          <input
+            ref={element => {
+              inputRefs.current[index] = element;
+            }}
+            type="text"
+            value={values[index] && values[index] !== '-' ? values[index] : ''}
+            onChange={e => onChange(index, e.target.value)}
+            className={`pixel-input w-full bg-[#1a1a3e] text-white border-4 ${borderClass} ${count === 1 ? 'p-6' : 'p-4'} ${index >= minLines ? 'pixel-input--removable' : ''} focus:border-[#ffd700] outline-none`}
+            placeholder={count === 1 ? 'Ваш ответ...' : `${index + 1}. Вариант`}
+            autoFocus={autoFocus && index === 0}
+            onKeyPress={e => e.key === 'Enter' && onEnter?.(count)}
+          />
+          {index >= minLines && (
+            <button
+              type="button"
+              onClick={() => onRemove(index)}
+              aria-label="Удалить строку"
+              className="absolute right-4 top-1/2 flex -translate-y-1/2 cursor-pointer items-center justify-center border-0 bg-transparent p-1 text-white hover:text-[#ffd700]"
+            >
+              <svg viewBox="0 0 7 7" className="previous-year-banner__cross" aria-hidden="true">
+                <path d="M0 0h1v1H0zM1 1h1v1H1zM2 2h1v1H2zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v1H5zM6 6h1v1H6zM6 0h1v1H6zM5 1h1v1H5zM4 2h1v1H4zM2 4h1v1H2zM1 5h1v1H1zM0 6h1v1H0z" />
+              </svg>
+            </button>
+          )}
+        </div>
       ))}
       {count < MAX_ANSWER_LINES && (
         <button
@@ -1488,6 +1503,9 @@ export default function App() {
                     minLines={currentQuestion.type === 'multiple' ? 3 : 1}
                     onChange={(index, value) => handleAnswerChange(currentQuestion.id, value, index)}
                     onAdd={newIndex => handleAddAnswerLine(currentQuestion.id, newIndex)}
+                    onRemove={index =>
+                      setAnswers(prev => ({ ...prev, [currentQuestion.id]: (prev[currentQuestion.id] || []).filter((_, i) => i !== index) }))
+                    }
                     onEnter={count => count === 1 && handleNext()}
                     borderClass="border-[#5a5aa8]"
                     autoFocus
@@ -1555,6 +1573,7 @@ export default function App() {
                     onAdd={newIndex =>
                       setTempCustomAnswers(prev => Array.from({ length: newIndex + 1 }, (_, i) => prev[i] ?? ''))
                     }
+                    onRemove={index => setTempCustomAnswers(prev => prev.filter((_, i) => i !== index))}
                     onEnter={handleAddCustomQuestion}
                     borderClass="border-[#b0709a]"
                   />

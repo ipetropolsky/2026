@@ -65,6 +65,11 @@ body {
   width: calc(3rem + 8px + 1.6 * clamp(1rem, 2.5vw, 1.5rem));
 }
 
+/* Место под крестик удаления строки справа */
+.pixel-input.pixel-input--removable {
+  padding-right: 3.5rem !important;
+}
+
 .pixel-input::placeholder {
   color: #ffffff4d;
 }
