@@ -1606,8 +1606,9 @@ export default function App() {
                 Подведите итоги&nbsp;года
                 <br className="desktop-break" />
                 {' '}и&nbsp;поделитесь ими с&nbsp;друзьями
+                <br />
+                <span className="text-[#ffd700]">Значки настраиваются!</span>
               </p>
-              <p className="pixel-subtitle text-[#ffd700] mt-2">Значки настраиваются!</p>
             </div>
 
             <div className="space-y-8">
