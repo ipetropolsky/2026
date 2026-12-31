@@ -52,6 +52,9 @@ interface Decoration {
 }
 
 interface AppData {
+  id?: string;
+  year?: number;
+  v?: string;
   userName?: string;
   questions: Question[];
   answers: Answers;
@@ -496,16 +499,60 @@ const parseDecorations = (value: unknown): Decoration[] | null => {
   return decorations;
 };
 
+const STORAGE_KEY = 'yearReview2026';
+const FORMAT_YEAR = 2026;
+// Версия формата data по semver: принимаем данные с той же мажорной версией
+const FORMAT_VERSION = '2.0.0';
+
+// Данные принимаются только этого года и этого мажорного формата, иначе считаем их отсутствующими
+const parseAppData = (raw: string | null): AppData | null => {
+  if (!raw) return null;
+  try {
+    const data = JSON.parse(decodeBase64(raw)) as AppData;
+    const major = typeof data.v === 'string' ? data.v.split('.')[0] : null;
+    if (data.year !== FORMAT_YEAR || major !== FORMAT_VERSION.split('.')[0]) return null;
+    return data;
+  } catch {
+    return null;
+  }
+};
+
+const readSharedData = (): AppData | null => parseAppData(new URLSearchParams(window.location.search).get('data'));
+const readStoredData = (): AppData | null => parseAppData(localStorage.getItem(STORAGE_KEY));
+
+// Идентификатор формы создаётся один раз и живёт, пока жив LS; он короткий, чтобы не раздувать ссылку
+const createFormId = (): string => {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(bytes, byte => byte.toString(36).padStart(2, '0')).join('').slice(0, 8);
+};
+
+// Ответ считается заполненным, если в нём есть непустая строка кроме пропуска «-»
+const filledAnswers = (answer: string[] | undefined): string[] =>
+  (answer ?? []).map(line => (line ?? '').trim()).filter(line => line && line !== '-');
+
+// Номера вопросов, где локально что-то заполнено и это отличается от ссылки (локально пустые не считаются)
+const findConflicts = (local: AppData, shared: AppData): string[] => {
+  const conflicts: string[] = [];
+  for (const question of QUESTIONS) {
+    const own = filledAnswers(local.answers?.[question.id]);
+    if (own.length && own.join('\n') !== filledAnswers(shared.answers?.[question.id]).join('\n')) {
+      conflicts.push(String(question.id));
+    }
+  }
+  if ((local.custom?.length ?? 0) > 0 && JSON.stringify(local.custom) !== JSON.stringify(shared.custom ?? [])) {
+    conflicts.push('свои номинации');
+  }
+  if (local.userName?.trim() && local.userName.trim() !== (shared.userName ?? '').trim()) conflicts.push('имя');
+  return conflicts;
+};
+
 // Читаем значки синхронно, чтобы набор не мигал после загрузки: из ссылки, иначе из LS, иначе новый случайный
 const loadDecorations = (): Decoration[] => {
   try {
-    const sharedData = new URLSearchParams(window.location.search).get('data');
-    const raw = sharedData ?? localStorage.getItem('yearReview2026');
-    if (raw) {
-      const saved = parseDecorations(JSON.parse(decodeBase64(raw)).decorations);
-      if (saved) return saved;
-      if (sharedData) return DEFAULT_DECORATIONS;
-    }
+    const shared = readSharedData();
+    const saved = parseDecorations((shared ?? readStoredData())?.decorations);
+    if (saved) return saved;
+    if (shared) return DEFAULT_DECORATIONS;
   } catch {
     // Битые данные: берём случайный набор
   }
@@ -514,13 +561,8 @@ const loadDecorations = (): Decoration[] => {
 
 // Номер неба растёт при каждом нажатии кнопки ✨ и хранится в данных: от него зависят звёзды
 const loadStarSeed = (): number => {
-  try {
-    const raw = new URLSearchParams(window.location.search).get('data') ?? localStorage.getItem('yearReview2026');
-    const value = raw ? JSON.parse(decodeBase64(raw)).starSeed : 0;
-    return Number.isInteger(value) && value >= 0 ? value : 0;
-  } catch {
-    return 0;
-  }
+  const value = (readSharedData() ?? readStoredData())?.starSeed;
+  return Number.isInteger(value) && value! >= 0 ? value! : 0;
 };
 
 interface Star {
@@ -607,7 +649,7 @@ const AnimatedDecorations = ({
 }: {
   decorations: Decoration[];
   starSeed: number;
-  onReplace: (index: number, exclude: string[]) => void;
+  onReplace?: (index: number, exclude: string[]) => void;
 }) => {
   const [shown, setShown] = useState(decorations);
   const [motions, setMotions] = useState(() => createDecorationMotions(decorations));
@@ -685,14 +727,14 @@ const AnimatedDecorations = ({
         <div
           key={index}
           className="absolute"
-          onClick={() => !fading.has(index) && onReplace(index, onScreen)}
+          onClick={() => onReplace && !fading.has(index) && onReplace(index, onScreen)}
           style={{
             ...getDecorationStyle(layout, slot, pos, scales[index]),
             ...(hidden.has(index) ? { display: 'none' } : {}),
             opacity: fading.has(index) ? 0 : 1,
             transition: `opacity ${DECORATION_FADE_MS}ms ease-in-out`,
-            pointerEvents: 'auto',
-            cursor: 'pointer',
+            pointerEvents: onReplace ? 'auto' : 'none',
+            cursor: onReplace ? 'pointer' : 'default',
           }}
         >
           <div style={{ ...motions[index], fontSize: layout.iconSize * scales[index], lineHeight: 1 }} className="text-center opacity-30">
@@ -805,6 +847,10 @@ export default function App() {
   const [userName, setUserName] = useState<string>('');
   const [decorations, setDecorations] = useState(loadDecorations);
   const [starSeed, setStarSeed] = useState(loadStarSeed);
+  const [formId] = useState(() => readStoredData()?.id ?? createFormId());
+  const [sharedData, setSharedData] = useState<AppData | null>(null);
+  const [canEditShared, setCanEditShared] = useState(false);
+  const [replaceConflicts, setReplaceConflicts] = useState<string[] | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [previousYearUrl] = useState(getPreviousYearUrl);
@@ -839,105 +885,81 @@ export default function App() {
   }, [previousYearUrl]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const data = params.get('data');
+    const shared = readSharedData();
 
-    if (data) {
-      try {
-        // data уже декодирована URLSearchParams.get()
-        // decodeBase64 сама обработает URL-encoded символы если нужно
-        const decoded: AppData = JSON.parse(decodeBase64(data));
-        setAnswers(decoded.answers || {});
-        setCustomQuestions(decoded.custom || []);
-        setUserName(decoded.userName || '');
-        setViewMode(true);
-        setShowResults(true);
-        setShowWelcome(false);
-        setIsInitialized(true);
-        // В режиме просмотра используем вопросы из данных, если они есть
-        // Если вопросов нет (старые ссылки), используем QUESTIONS как fallback
-        if (decoded.questions) {
-          setViewModeQuestions(decoded.questions);
-        } else {
-          // Для старых ссылок используем QUESTIONS, но это не идеально
-          // соответствует требованию "никакой связи"
-          setViewModeQuestions(QUESTIONS);
-        }
-      } catch (e) {
-        console.error('Failed to decode data', e);
-        setIsInitialized(true);
-      }
-    } else {
-      const saved = localStorage.getItem('yearReview2026');
-      if (saved) {
-        try {
-          const decoded: AppData = JSON.parse(decodeBase64(saved));
-          setAnswers(decoded.answers || {});
-          setCustomQuestions(decoded.custom || []);
-          setUserName(decoded.userName || '');
-          // Используем сохраненные вопросы, если они есть
-          // Если вопросов нет (старые сохранения), используем QUESTIONS как fallback
-          if (decoded.questions) {
-            setViewModeQuestions(decoded.questions);
-          } else {
-            setViewModeQuestions(QUESTIONS);
-          }
-
-          // Проверить, есть ли ответы на вопросы
-          const hasAnswers = Object.keys(decoded.answers || {}).length > 0;
-          const hasValidAnswers = Object.values(decoded.answers || {}).some(
-            answer => answer && answer.length > 0 && !(answer.length === 1 && answer[0] === '-')
-          );
-
-          // Если есть имя, но нет ответов - показываем приветственный экран
-          if ((decoded.userName && !hasValidAnswers) || !decoded.userName) {
-            setShowWelcome(true);
-          } else {
-            // Найти первый неотвеченный вопрос
-            const firstUnanswered = QUESTIONS.findIndex(q => {
-              const ans = decoded.answers?.[q.id];
-              return !ans || ans.length === 0 || (ans.length === 1 && ans[0] === '-');
-            });
-            if (firstUnanswered !== -1) {
-              setCurrentStep(firstUnanswered);
-              setShowWelcome(false);
-            } else if (!decoded.custom || decoded.custom.length === 0) {
-              setIsCustomStep(true);
-              setShowWelcome(false);
-            } else {
-              setShowResults(true);
-              setShowWelcome(false);
-            }
-          }
-        } catch (e) {
-          console.error('Failed to load saved data', e);
-        }
-      }
+    if (shared) {
+      setSharedData(shared);
+      setCanEditShared(!!shared.id && readStoredData()?.id === shared.id);
+      setAnswers(shared.answers || {});
+      setCustomQuestions(shared.custom || []);
+      setUserName(shared.userName || '');
+      setViewMode(true);
+      setShowResults(true);
+      setShowWelcome(false);
+      setViewModeQuestions(shared.questions ?? QUESTIONS);
       setIsInitialized(true);
+      return;
     }
+
+    // Параметр data другого года, формата или битый: игнорируем его и убираем из адреса
+    if (new URLSearchParams(window.location.search).has('data')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+
+    const stored = readStoredData();
+    if (stored) {
+      setAnswers(stored.answers || {});
+      setCustomQuestions(stored.custom || []);
+      setUserName(stored.userName || '');
+      setViewModeQuestions(stored.questions ?? QUESTIONS);
+
+      const hasValidAnswers = Object.values(stored.answers || {}).some(answer => filledAnswers(answer).length > 0);
+
+      // Если есть имя, но нет ответов - показываем приветственный экран
+      if ((stored.userName && !hasValidAnswers) || !stored.userName) {
+        setShowWelcome(true);
+      } else {
+        // Найти первый неотвеченный вопрос
+        const firstUnanswered = QUESTIONS.findIndex(q => {
+          const ans = stored.answers?.[q.id];
+          return !ans || ans.length === 0 || (ans.length === 1 && ans[0] === '-');
+        });
+        if (firstUnanswered !== -1) {
+          setCurrentStep(firstUnanswered);
+          setShowWelcome(false);
+        } else if (!stored.custom || stored.custom.length === 0) {
+          setIsCustomStep(true);
+          setShowWelcome(false);
+        } else {
+          setShowResults(true);
+          setShowWelcome(false);
+        }
+      }
+    }
+    setIsInitialized(true);
   }, []);
 
   useEffect(() => {
-    // Сохраняем только если не в режиме просмотра И есть параметр в URL
-    const params = new URLSearchParams(window.location.search);
-    const hasDataParam = params.has('data');
-
-    if (!viewMode && isInitialized && !hasDataParam) {
+    // По ссылке ничего не пишем: данные попадают в LS только через «Редактировать»
+    if (!viewMode && isInitialized) {
       saveToLocalStorage();
     }
   }, [answers, customQuestions, viewMode, isInitialized, userName, decorations, starSeed]);
 
+  const buildData = (): AppData => ({
+    id: formId,
+    year: FORMAT_YEAR,
+    v: FORMAT_VERSION,
+    userName,
+    questions: QUESTIONS,
+    answers,
+    custom: customQuestions,
+    decorations: serializeDecorations(decorations),
+    starSeed,
+  });
+
   const saveToLocalStorage = () => {
-    const data: AppData = {
-      userName,
-      questions: QUESTIONS,
-      answers,
-      custom: customQuestions,
-      decorations: serializeDecorations(decorations),
-      starSeed,
-    };
-    const encoded = encodeBase64(JSON.stringify(data));
-    localStorage.setItem('yearReview2026', encoded);
+    localStorage.setItem(STORAGE_KEY, encodeBase64(JSON.stringify(buildData())));
   };
 
   const handleAddAnswerLine = (questionId: number, newIndex: number) => {
@@ -1071,16 +1093,24 @@ export default function App() {
     setShowResults(false);
   };
 
+  // Данные по ссылке уже лежат в состоянии: остаётся выйти из режима просмотра, убрать ?data и открыть форму; LS обновит автосохранение
+  const applyShared = () => {
+    setReplaceConflicts(null);
+    setViewMode(false);
+    window.history.replaceState(null, '', window.location.pathname);
+    handleEdit();
+  };
+
+  // Данные из ссылки заменяют форму в LS; если там что-то заполнено иначе, сначала предупреждаем
+  const handleEditShared = () => {
+    const local = readStoredData();
+    const conflicts = local && sharedData ? findConflicts(local, sharedData) : [];
+    if (conflicts.length) setReplaceConflicts(conflicts);
+    else applyShared();
+  };
+
   const handleShare = () => {
-    const data: AppData = {
-      userName,
-      questions: QUESTIONS,
-      answers,
-      custom: customQuestions,
-      decorations: serializeDecorations(decorations),
-      starSeed,
-    };
-    const encoded = encodeBase64(JSON.stringify(data));
+    const encoded = encodeBase64(JSON.stringify(buildData()));
     const url = `${window.location.origin}${window.location.pathname}?data=${encoded}`;
     setShareUrl(url);
     setShowSharePopup(true);
@@ -1148,7 +1178,7 @@ export default function App() {
   if (showResults) {
     return (
       <div className="min-h-screen bg-[#0a0a1a] text-white relative overflow-hidden">
-        <AnimatedDecorations decorations={decorations} starSeed={starSeed} onReplace={replaceDecoration} />
+        <AnimatedDecorations decorations={decorations} starSeed={starSeed} />
 
         <div className="container mx-auto px-4 py-12 max-w-4xl relative z-10">
           <motion.h1
@@ -1224,7 +1254,14 @@ export default function App() {
           </div>
 
           <div className="flex justify-center mt-12">
-            {viewMode ? (
+            {viewMode && canEditShared ? (
+              <button
+                onClick={handleEditShared}
+                className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+              >
+                Редактировать
+              </button>
+            ) : viewMode ? (
               <button
                 onClick={handleStartOwn}
                 className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
@@ -1250,6 +1287,43 @@ export default function App() {
               </div>
             )}
           </div>
+
+          {replaceConflicts && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+              onClick={() => setReplaceConflicts(null)}
+            >
+              <motion.div
+                initial={{ scale: 0.8 }}
+                animate={{ scale: 1 }}
+                className="bg-[#1a1a3e] border-4 border-[#ffd700] p-8 max-w-lg w-full"
+                onClick={e => e.stopPropagation()}
+              >
+                <h3 className="pixel-question text-[#ffd700] mb-4">Заменить ответы?</h3>
+                <p className="pixel-answer text-white/80 break-words">
+                  Ответы из ссылки заменят ваши ответы в форме ({replaceConflicts.join(', ')})
+                </p>
+                <div className="flex flex-wrap gap-4 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setReplaceConflicts(null)}
+                    className="pixel-button flex-1 bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 border-2 border-[#c8c8e0]"
+                  >
+                    Отмена
+                  </button>
+                  <button
+                    type="button"
+                    onClick={applyShared}
+                    className="pixel-button flex-1 bg-[#0a0a1a] hover:bg-[#2a2a5e] text-white px-6 py-3 border-2 border-[#ffd700]"
+                  >
+                    Заменить
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
 
           {showSharePopup && (
             <motion.div
