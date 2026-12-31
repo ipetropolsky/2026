@@ -1190,8 +1190,7 @@ export default function App() {
           className="w-full max-w-3xl relative z-10 bg-[#1a1a3e] border-4 border-[#4a4aff] pixel-border p-8 text-center"
         >
           <h1 className="pixel-question text-[#ffd700] mb-6">Неизвестный формат ссылки</h1>
-          <p className="pixel-answer text-white/80 mb-6">Эту ссылку не получится открыть: она создана в другой версии итогов или повреждена.</p>
-          <p className="pixel-answer text-white/80 mb-8">Зато можно спокойно подвести итоги этого года.</p>
+          <p className="pixel-answer text-white/80 mb-8">Эту ссылку не получится открыть: она создана в другой версии итогов или повреждена.</p>
           <a
             href={window.location.pathname}
             className="pixel-button inline-block bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 border-2 border-[#c8c8e0]"
