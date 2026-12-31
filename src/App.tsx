@@ -709,7 +709,9 @@ export default function App() {
   const [answers, setAnswers] = useState<Answers>({});
   const [customQuestions, setCustomQuestions] = useState<Array<{ question: string; answer: string[] }>>([]);
   const [isCustomStep, setIsCustomStep] = useState(false);
-  const [customInputCount, setCustomInputCount] = useState(0);
+  const customInputCount = customQuestions.length;
+  const customTitleRef = useRef<HTMLInputElement>(null);
+  const [showUnsavedCustom, setShowUnsavedCustom] = useState(false);
   const [tempCustomQuestion, setTempCustomQuestion] = useState('');
   const [tempCustomAnswer, setTempCustomAnswer] = useState('');
   const [showResults, setShowResults] = useState(false);
@@ -895,7 +897,6 @@ export default function App() {
     setCustomQuestions([]);
     setCurrentStep(0);
     setIsCustomStep(false);
-    setCustomInputCount(0);
     setTempCustomQuestion('');
     setTempCustomAnswer('');
     setShowResetConfirm(false);
@@ -957,8 +958,29 @@ export default function App() {
       setCustomQuestions(prev => [...prev, { question: tempCustomQuestion, answer: [tempCustomAnswer] }]);
       setTempCustomQuestion('');
       setTempCustomAnswer('');
-      setCustomInputCount(prev => prev + 1);
+      customTitleRef.current?.focus();
     }
+  };
+
+  const handleRemoveCustomQuestion = (index: number) => {
+    setCustomQuestions(prev => prev.filter((_, i) => i !== index));
+  };
+
+  // Несохранённая номинация не должна пропасть молча: сначала просим сохранить или очистить поля
+  const handleShowResults = () => {
+    if (customInputCount < 3 && (tempCustomQuestion.trim() || tempCustomAnswer.trim())) {
+      setShowUnsavedCustom(true);
+      return;
+    }
+    setShowResults(true);
+  };
+
+  // С экрана результатов возвращаемся на последний шаг формы; «Назад» ведёт к вопросам
+  const handleEdit = () => {
+    setDirection(-1);
+    setCurrentStep(QUESTIONS.length - 1);
+    setIsCustomStep(true);
+    setShowResults(false);
   };
 
   const handleShare = () => {
@@ -1113,13 +1135,21 @@ export default function App() {
                 Подвести свои итоги
               </button>
             ) : (
-              <button
-                onClick={handleShare}
-                className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
-              >
-                <Share2 className="inline mr-2" style={{ marginTop: -5 }} />{' '}
-                Поделиться
-              </button>
+              <div className="flex flex-wrap justify-center gap-4">
+                <button
+                  onClick={handleEdit}
+                  className="pixel-button bg-[#0a0a1a] hover:bg-[#2a2a5e] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+                >
+                  Редактировать
+                </button>
+                <button
+                  onClick={handleShare}
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+                >
+                  <Share2 className="inline mr-2" style={{ marginTop: -5 }} />{' '}
+                  Поделиться
+                </button>
+              </div>
             )}
           </div>
 
@@ -1163,6 +1193,34 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
       <AnimatedDecorations decorations={decorations} starSeed={starSeed} onReplace={replaceDecoration} />
+
+      {showUnsavedCustom && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+          onClick={() => setShowUnsavedCustom(false)}
+        >
+          <motion.div
+            initial={{ scale: 0.8 }}
+            animate={{ scale: 1 }}
+            className="bg-[#1a1a3e] border-4 border-[#ffd700] p-8 max-w-lg w-full"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 className="pixel-question text-[#ffd700] mb-4">Несохранённая номинация</h3>
+            <p className="pixel-answer text-white/80 break-words">
+              У вас есть несохранённая номинация «{tempCustomQuestion.trim() || tempCustomAnswer.trim()}». Сохраните её или удалите.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowUnsavedCustom(false)}
+              className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 mt-6 border-2 border-[#c8c8e0] w-full"
+            >
+              OK
+            </button>
+          </motion.div>
+        </motion.div>
+      )}
 
       {showResetConfirm && (
         <motion.div
@@ -1408,6 +1466,7 @@ export default function App() {
                 <div className="space-y-4">
                   <input
                     type="text"
+                    ref={customTitleRef}
                     value={tempCustomQuestion}
                     onChange={e => setTempCustomQuestion(e.target.value)}
                     className="pixel-input w-full bg-[#1a1a3e] text-white border-4 border-[#b0709a] p-6 focus:border-[#ffd700] outline-none"
@@ -1436,9 +1495,21 @@ export default function App() {
                 <div className="space-y-3 mt-6">
                   <h3 className="pixel-subtitle text-[#ffd700]">Добавлено:</h3>
                   {customQuestions.map((cq, idx) => (
-                    <div key={idx} className="bg-[#1a1a3e] border-2 border-[#ff69b4] p-4">
-                      <div className="pixel-answer text-[#ff69b4]">{cq.question}</div>
-                      <div className="pixel-answer text-white/80 text-sm mt-1">{cq.answer[0]}</div>
+                    <div key={idx} className="flex items-center gap-4 bg-[#1a1a3e] border-2 border-[#ff69b4] p-4">
+                      <div className="flex-1 min-w-0 break-words">
+                        <div className="pixel-answer text-[#ff69b4]">{cq.question}</div>
+                        <div className="pixel-answer text-white/80 text-sm mt-1">{cq.answer[0]}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCustomQuestion(idx)}
+                        aria-label="Удалить номинацию"
+                        className="previous-year-banner__close"
+                      >
+                        <svg viewBox="0 0 7 7" className="previous-year-banner__cross" aria-hidden="true">
+                          <path d="M0 0h1v1H0zM1 1h1v1H1zM2 2h1v1H2zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v1H5zM6 6h1v1H6zM6 0h1v1H6zM5 1h1v1H5zM4 2h1v1H4zM2 4h1v1H2zM1 5h1v1H1zM0 6h1v1H0z" />
+                        </svg>
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -1453,7 +1524,7 @@ export default function App() {
                 </button>
 
                 <button
-                  onClick={() => setShowResults(true)}
+                  onClick={handleShowResults}
                   className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   Показать результаты <Sparkles className="inline" style={{marginTop: -5}} />
