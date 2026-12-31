@@ -75,7 +75,7 @@ const QUESTIONS: Question[] = [
   { id: 9, text: 'Неожиданное событие года', type: 'single' },
   { id: 10, text: 'Открытие года', type: 'single', maxAnswers: 3 },
   { id: 11, text: 'Что не успелось в 2026-м', type: 'single' },
-  { id: 12, text: 'Топ желаний в 2026', type: 'multiple' },
+  { id: 12, text: 'Топ желаний в 2027', type: 'multiple' },
 ];
 
 const PREVIOUS_YEAR_STORAGE_KEY = 'yearReview2025';
