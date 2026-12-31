@@ -545,6 +545,7 @@ const findConflicts = (local: AppData, shared: AppData): string[] => {
     conflicts.push('свои номинации');
   }
   if (local.userName?.trim() && local.userName.trim() !== (shared.userName ?? '').trim()) conflicts.push('имя');
+  if (local.decorations && shared.decorations && local.decorations !== shared.decorations) conflicts.push('значки');
   return conflicts;
 };
 
