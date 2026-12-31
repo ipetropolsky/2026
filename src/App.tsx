@@ -661,23 +661,48 @@ const AnimatedDecorations = ({
   decorations,
   starSeed,
   onReplace,
+  revealed = true,
 }: {
   decorations: Decoration[];
   starSeed: number;
   onReplace?: (index: number, exclude: string[]) => void;
+  // false — значки и звёзды ещё скрыты (страница грузится), при true появляются так же, как при смене набора
+  revealed?: boolean;
 }) => {
   const [shown, setShown] = useState(decorations);
   const [motions, setMotions] = useState(() => createDecorationMotions(decorations));
   const [scales, setScales] = useState(() => decorations.map(createScale));
   const [shownStarSeed, setShownStarSeed] = useState(starSeed);
-  const [starsVisible, setStarsVisible] = useState(true);
+  const [starsVisible, setStarsVisible] = useState(revealed);
   const [starFadeMs, setStarFadeMs] = useState(DECORATION_STAR_MIN_MS / 2);
-  const [fading, setFading] = useState<Set<number>>(new Set());
+  const [fading, setFading] = useState<Set<number>>(() => new Set(revealed ? [] : decorations.map((_, index) => index)));
+  const introPending = useRef(!revealed);
   const initialDecorations = useRef(decorations);
   const starSeedRef = useRef(starSeed);
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const layout = computeDecorationLayout(useViewport());
+
+  // Первое появление при загрузке страницы: значки зажигаются по одному в случайном порядке, звёзды разгораются вместе с ними
+  useEffect(() => {
+    if (!revealed || !introPending.current) return;
+    introPending.current = false;
+    const step = DECORATION_SWAP_TOTAL_MS / decorations.length;
+    const timers = shuffle(decorations.map((_, index) => index)).map((slot, order) =>
+      window.setTimeout(
+        () =>
+          setFading(prev => {
+            const next = new Set(prev);
+            next.delete(slot);
+            return next;
+          }),
+        order * step,
+      ),
+    );
+    setStarFadeMs(DECORATION_SWAP_TOTAL_MS + DECORATION_FADE_MS);
+    setStarsVisible(true);
+    return () => timers.forEach(window.clearTimeout);
+  }, [revealed]);
 
   useEffect(() => {
     if (decorations === initialDecorations.current) return;
@@ -864,6 +889,28 @@ export default function App() {
   const [direction, setDirection] = useState(1);
   const [isInitialized, setIsInitialized] = useState(false);
   const [isUnknownLink] = useState(hasUnknownSharedData);
+  // Страница показывается после загрузки шрифтов; экраны и значки до этого скрыты
+  const [isReady, setIsReady] = useState(false);
+  const introPending = useRef(true);
+  useEffect(() => {
+    const loaded = new Promise<void>(resolve => {
+      if (document.readyState === 'complete') resolve();
+      else window.addEventListener('load', () => resolve(), { once: true });
+    });
+    const fonts = Promise.all([
+      document.fonts.load('1em "Press Start 2P"', 'Яя'),
+      document.fonts.load('1em "Press Start 2P"', 'Aa1'),
+    ]).catch(() => undefined);
+    const timeout = new Promise<void>(resolve => window.setTimeout(resolve, 3000));
+    let frame = 0;
+    Promise.race([Promise.all([loaded, fonts]), timeout]).then(() => {
+      frame = requestAnimationFrame(() => setIsReady(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  useEffect(() => {
+    if (isReady) introPending.current = false;
+  }, [isReady]);
   const [viewModeQuestions, setViewModeQuestions] = useState<Question[]>(QUESTIONS);
   const [userName, setUserName] = useState<string>('');
   const [decorations, setDecorations] = useState(loadDecorations);
@@ -1203,6 +1250,14 @@ export default function App() {
     }
   };
 
+  if (!isReady) {
+    return (
+      <div className="min-h-screen bg-[#0a0a1a] text-white relative overflow-hidden">
+        <AnimatedDecorations decorations={decorations} starSeed={starSeed} revealed={false} />
+      </div>
+    );
+  }
+
   if (isUnknownLink) {
     return (
       <div className="min-h-screen bg-[#0a0a1a] text-white flex items-center justify-center p-4 relative overflow-hidden">
@@ -1479,7 +1534,12 @@ export default function App() {
         </motion.div>
       )}
 
-      <div className="w-full max-w-3xl relative z-10">
+      <motion.div
+        className="w-full max-w-3xl relative z-10"
+        initial={introPending.current ? { opacity: 0, y: 80 } : false}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: 'easeOut' }}
+      >
         <AnimatePresence key={isInitialized ? 'ready' : 'loading'} mode="wait" initial={false} custom={direction}>
           {showWelcome ? (
         <motion.div
@@ -1754,7 +1814,7 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </motion.div>
     </div>
   );
 }
