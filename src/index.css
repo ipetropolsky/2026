@@ -312,3 +312,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   [style*="deco-"] { animation: none !important; }
 }
+
+/* Фокус с клавиатуры на кнопках и ссылках-кнопках: жёлтая рамка, как на инпуте */
+button:focus-visible,
+a.pixel-button:focus-visible {
+  outline: none;
+  border-color: #ffd700 !important;
+}
+
+.previous-year-banner__close:focus-visible {
+  color: #ffd700;
+}
