@@ -63,6 +63,8 @@ interface AppData {
   custom: Array<{ question: string; answer: string[] }>;
   decorations?: string;
   starSeed?: number;
+  // свои номинации осознанно пропущены: при открытии сразу показываем результаты
+  noCustom?: boolean;
 }
 
 const QUESTIONS: Question[] = [
@@ -948,6 +950,7 @@ export default function App() {
   const [sharedData, setSharedData] = useState<AppData | null>(null);
   const [canEditShared, setCanEditShared] = useState(false);
   const [hasOwnData, setHasOwnData] = useState(false);
+  const [customSkipped, setCustomSkipped] = useState(false);
   const [canImport, setCanImport] = useState(false);
   const [confirmImport, setConfirmImport] = useState(false);
   const [importDone, setImportDone] = useState(false);
@@ -1013,6 +1016,7 @@ export default function App() {
     if (stored) {
       setAnswers(stored.answers || {});
       setCustomQuestions(stored.custom || []);
+      setCustomSkipped(!!stored.noCustom);
       setUserName(stored.userName || '');
       setViewModeQuestions(stored.questions ?? QUESTIONS);
 
@@ -1030,7 +1034,8 @@ export default function App() {
         if (firstUnanswered !== -1) {
           setCurrentStep(firstUnanswered);
           setShowWelcome(false);
-        } else if (!stored.custom || stored.custom.length === 0) {
+        } else if ((!stored.custom || stored.custom.length === 0) && !stored.noCustom) {
+          setCurrentStep(QUESTIONS.length - 1);
           setIsCustomStep(true);
           setShowWelcome(false);
         } else {
@@ -1052,7 +1057,7 @@ export default function App() {
     if (!viewMode && isInitialized) {
       saveToLocalStorage();
     }
-  }, [answers, customQuestions, viewMode, isInitialized, userName, decorations, starSeed]);
+  }, [answers, customQuestions, viewMode, isInitialized, userName, decorations, starSeed, customSkipped]);
 
   const buildData = (): AppData => ({
     id: formId,
@@ -1064,6 +1069,7 @@ export default function App() {
     custom: customQuestions,
     decorations: serializeDecorations(decorations),
     starSeed,
+    ...(customSkipped ? { noCustom: true } : {}),
   });
 
   const saveToLocalStorage = () => {
@@ -1112,6 +1118,7 @@ export default function App() {
     setUserName('');
     setAnswers({});
     setCustomQuestions([]);
+    setCustomSkipped(false);
     setCurrentStep(0);
     setIsCustomStep(false);
     setTempCustomQuestion('');
@@ -1161,6 +1168,7 @@ export default function App() {
     if (isCustomStep) {
       setDirection(-1);
       setIsCustomStep(false);
+      setCurrentStep(QUESTIONS.length - 1);
     } else if (currentStep > 0) {
       setDirection(-1);
       setCurrentStep(prev => prev - 1);
@@ -1174,6 +1182,7 @@ export default function App() {
     if (tempCustomQuestion.trim() && tempCustomAnswer) {
       const filled = tempCustomAnswers.map(a => a.trim()).filter(Boolean);
       setCustomQuestions(prev => [...prev, { question: tempCustomQuestion, answer: filled }]);
+      setCustomSkipped(false);
       setTempCustomQuestion('');
       setTempCustomAnswers(['']);
       customTitleRef.current?.focus();
@@ -1182,6 +1191,7 @@ export default function App() {
 
   const handleRemoveCustomQuestion = (index: number) => {
     setCustomQuestions(prev => prev.filter((_, i) => i !== index));
+    setCustomSkipped(false);
   };
 
   // Несохранённая номинация не должна пропасть молча: сначала просим сохранить или очистить поля
@@ -1190,6 +1200,8 @@ export default function App() {
       setShowUnsavedCustom(true);
       return;
     }
+    // Результаты без своих номинаций: запоминаем пропуск, чтобы после обновления страницы не возвращать на номинации
+    setCustomSkipped(customQuestions.length === 0);
     setShowResults(true);
   };
 
@@ -1199,6 +1211,7 @@ export default function App() {
     setCurrentStep(QUESTIONS.length - 1);
     setIsCustomStep(true);
     setShowResults(false);
+    setCustomSkipped(false);
   };
 
   // Данные по ссылке уже лежат в состоянии: остаётся выйти из режима просмотра, убрать ?data и открыть форму; LS обновит автосохранение
