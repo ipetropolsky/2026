@@ -512,6 +512,8 @@ const parseDecorations = (value: unknown): Decoration[] | null => {
 };
 
 const STORAGE_KEY = 'yearReview2026';
+// Секретный параметр: вместе с ?data на экране результатов даёт кнопку «Сохранить себе» для переноса данных в другой браузер
+const TRANSFER_PARAM = 'transfer';
 const FORMAT_YEAR = 2026;
 // Версия формата data по semver: принимаем данные с той же мажорной версией
 const FORMAT_VERSION = '2.0.0';
@@ -944,6 +946,9 @@ export default function App() {
   const [sharedData, setSharedData] = useState<AppData | null>(null);
   const [canEditShared, setCanEditShared] = useState(false);
   const [hasOwnData, setHasOwnData] = useState(false);
+  const [canImport, setCanImport] = useState(false);
+  const [confirmImport, setConfirmImport] = useState(false);
+  const [importDone, setImportDone] = useState(false);
   const [replaceConflicts, setReplaceConflicts] = useState<string[] | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -989,6 +994,7 @@ export default function App() {
       setSharedData(shared);
       const stored = readStoredData();
       setCanEditShared(!!shared.id && stored?.id === shared.id);
+      setCanImport(new URLSearchParams(window.location.search).has(TRANSFER_PARAM));
       setHasOwnData(!!stored && (Object.keys(stored.answers ?? {}).length > 0 || (stored.custom?.length ?? 0) > 0));
       setAnswers(shared.answers || {});
       setCustomQuestions(shared.custom || []);
@@ -1209,6 +1215,21 @@ export default function App() {
     else applyShared();
   };
 
+  // Перенос данных из ссылки в LS этого браузера; ?data убираем из адреса сразу, чтобы после перезагрузки открылись уже сохранённые данные
+  const importShared = () => {
+    if (!sharedData) return;
+    localStorage.setItem(STORAGE_KEY, encodeBase64(JSON.stringify(sharedData)));
+    window.history.replaceState(null, '', window.location.pathname);
+    setConfirmImport(false);
+    setImportDone(true);
+  };
+
+  // Если в LS уже что-то есть, сначала предупреждаем о замене
+  const handleImportShared = () => {
+    if (hasOwnData) setConfirmImport(true);
+    else importShared();
+  };
+
   const handleShare = () => {
     const encoded = encodeBase64(JSON.stringify(buildData()));
     const url = `${window.location.origin}${window.location.pathname}?data=${encoded}`;
@@ -1384,7 +1405,14 @@ export default function App() {
           </div>
 
           <div className="flex justify-center mt-12">
-            {viewMode && canEditShared ? (
+            {viewMode && canImport ? (
+              <button
+                onClick={handleImportShared}
+                className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+              >
+                Сохранить себе
+              </button>
+            ) : viewMode && canEditShared ? (
               <button
                 onClick={handleEditShared}
                 className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
@@ -1417,6 +1445,57 @@ export default function App() {
               </div>
             )}
           </div>
+
+          {confirmImport && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+              onClick={() => setConfirmImport(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.8 }}
+                animate={{ scale: 1 }}
+                className="bg-[#1a1a3e] border-4 border-[#ffd700] p-8 max-w-lg w-full"
+                onClick={e => e.stopPropagation()}
+              >
+                <h3 className="pixel-question text-[#ffd700] mb-4">Сохранить себе?</h3>
+                <p className="pixel-answer text-white/80 break-words">Результаты из ссылки заменят сохранённые в этом браузере.</p>
+                <div className="flex flex-wrap gap-4 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmImport(false)}
+                    className="pixel-button flex-1 bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 border-2 border-[#c8c8e0]"
+                  >
+                    Отмена
+                  </button>
+                  <button
+                    type="button"
+                    onClick={importShared}
+                    className="pixel-button flex-1 bg-[#0a0a1a] hover:bg-[#2a2a5e] text-white px-6 py-3 border-2 border-[#ffd700]"
+                  >
+                    Заменить
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+
+          {importDone && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
+              <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="bg-[#1a1a3e] border-4 border-[#ffd700] p-8 max-w-lg w-full">
+                <h3 className="pixel-question text-[#ffd700] mb-4">Сохранено</h3>
+                <p className="pixel-answer text-white/80 break-words">Результаты из ссылки сохранены в этом браузере.</p>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 mt-6 border-2 border-[#c8c8e0] w-full"
+                >
+                  Перезагрузить страницу
+                </button>
+              </motion.div>
+            </motion.div>
+          )}
 
           {replaceConflicts && (
             <motion.div
