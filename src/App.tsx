@@ -1020,16 +1020,17 @@ export default function App() {
       setUserName(stored.userName || '');
       setViewModeQuestions(stored.questions ?? QUESTIONS);
 
-      const hasValidAnswers = Object.values(stored.answers || {}).some(answer => filledAnswers(answer).length > 0);
+      // Пропущенный вопрос ('-') тоже считается отвеченным
+      const hasValidAnswers = Object.values(stored.answers || {}).some(answer => (answer ?? []).length > 0);
 
       // Если есть имя, но нет ответов - показываем приветственный экран
       if ((stored.userName && !hasValidAnswers) || !stored.userName) {
         setShowWelcome(true);
       } else {
-        // Найти первый неотвеченный вопрос
+        // Найти первый вопрос без ответа и без пропуска
         const firstUnanswered = QUESTIONS.findIndex(q => {
           const ans = stored.answers?.[q.id];
-          return !ans || ans.length === 0 || (ans.length === 1 && ans[0] === '-');
+          return !ans || ans.length === 0;
         });
         if (firstUnanswered !== -1) {
           setCurrentStep(firstUnanswered);
