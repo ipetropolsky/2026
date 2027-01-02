@@ -569,9 +569,13 @@ const loadDecorations = (): Decoration[] => {
     if (saved) return saved;
     if (shared) return DEFAULT_DECORATIONS;
   } catch {
-    // Битые данные: берём случайный набор
+    // Битые данные: считаем набор не выбранным
   }
-  return createDecorations();
+  // Форму ещё не заполняли: значков нет, пока пользователь сам не нажмёт кнопку генерации.
+  // Если ответы уже есть, а набора нет (старые сохранения), выбираем случайный
+  const stored = readStoredData();
+  const hasAnswers = Object.values(stored?.answers ?? {}).some(answer => filledAnswers(answer).length > 0);
+  return hasAnswers ? createDecorations() : [];
 };
 
 // Номер неба растёт при каждом нажатии кнопки ✨ и хранится в данных: от него зависят звёзды
@@ -708,6 +712,27 @@ const AnimatedDecorations = ({
     if (decorations === initialDecorations.current) return;
     initialDecorations.current = decorations;
     setFading(new Set());
+    // Значков ещё не было (первая генерация): все появляются по одному, звёзды не трогаем
+    if (shownRef.current.length === 0) {
+      if (!decorations.length) return;
+      const appearStep = DECORATION_SWAP_TOTAL_MS / decorations.length;
+      setShown(decorations);
+      setMotions(createDecorationMotions(decorations));
+      setScales(decorations.map(createScale));
+      setFading(new Set(decorations.map((_, index) => index)));
+      const appearTimers = shuffle(decorations.map((_, index) => index)).map((slot, order) =>
+        window.setTimeout(
+          () =>
+            setFading(prev => {
+              const next = new Set(prev);
+              next.delete(slot);
+              return next;
+            }),
+          order * appearStep,
+        ),
+      );
+      return () => appearTimers.forEach(window.clearTimeout);
+    }
     // Меняются только те значки, что отличаются от показанных: весь набор по кнопке ✨ или один по клику
     const changed = decorations.map((_, index) => index).filter(index => !sameDecoration(decorations[index], shownRef.current[index]));
     const timers: number[] = [];
@@ -1237,7 +1262,7 @@ export default function App() {
   };
 
   const handleNameSubmit = () => {
-    if (userName.trim()) {
+    if (userName.trim() && decorations.length) {
       setDirection(1);
       setShowWelcome(false);
       saveToLocalStorage();
@@ -1628,13 +1653,14 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setDecorations(createDecorations(decorations.map(item => item.emoji)));
-                      setStarSeed(starSeed + 1);
+                      // Первая генерация звёзды не меняет: они уже на экране
+                      if (decorations.length) setStarSeed(starSeed + 1);
                     }}
-                    aria-label="Поменять значки"
-                    title="Поменять значки"
+                    aria-label={decorations.length ? 'Поменять значки' : 'Создать значки'}
+                    title={decorations.length ? 'Поменять значки' : 'Создать значки'}
                     className="pixel-button input-side-button flex items-center justify-center bg-[#5a5aa8] hover:bg-[#7070b8] text-white border-4 border-[#c8c8e0] transition-all hover:scale-105"
                   >
-                    <Shuffle size={40} />
+                    {decorations.length ? <Shuffle size={40} /> : <Sparkles size={40} />}
                   </button>
                 </div>
               </div>
@@ -1651,7 +1677,7 @@ export default function App() {
                 )}
                 <button
                   onClick={handleNameSubmit}
-                  disabled={!userName.trim()}
+                  disabled={!userName.trim() || !decorations.length}
                   className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] disabled:bg-[#222244] disabled:border-[#434355] disabled:text-[#5b5b6c] disabled:cursor-not-allowed text-white px-6 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
                 >
                   Подвести итоги {'>'}
