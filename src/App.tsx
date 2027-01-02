@@ -13,7 +13,9 @@ const encodeBase64 = (str: string): string => {
 };
 
 const decodeBase64 = (str: string): string => {
+  // URLSearchParams превращает «+» из обычного base64 в пробел: возвращаем обратно
   let base64: string = str
+      .replace(/ /g, '+')
       .replace(/-/g, '+')
       .replace(/_/g, '/');
 
@@ -1408,7 +1410,7 @@ export default function App() {
             {viewMode && canImport ? (
               <button
                 onClick={handleImportShared}
-                className="pixel-button bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
+                className="pixel-button bg-[#0a0a1a] hover:bg-[#2a2a5e] text-white px-8 py-4 border-4 border-[#c8c8e0] transition-all hover:scale-105"
               >
                 Сохранить себе
               </button>
