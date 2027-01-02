@@ -1386,8 +1386,9 @@ export default function App() {
                   ) : (
                     <ol className="space-y-2">
                       {answer.filter(a => a && a.trim()).map((ans, i) => (
-                        <li key={i} className="pixel-answer text-white">
-                          {i + 1}. {ans}
+                        <li key={i} className="pixel-answer text-white flex gap-[1ch]">
+                          <span className="shrink-0">{i + 1}.</span>
+                          <span className="min-w-0 break-words">{ans}</span>
                         </li>
                       ))}
                     </ol>
@@ -1408,8 +1409,9 @@ export default function App() {
                 {custom.answer.length > 1 ? (
                   <ol className="space-y-2">
                     {custom.answer.map((line, i) => (
-                      <li key={i} className="pixel-answer text-white">
-                        {i + 1}. {line}
+                      <li key={i} className="pixel-answer text-white flex gap-[1ch]">
+                        <span className="shrink-0">{i + 1}.</span>
+                        <span className="min-w-0 break-words">{line}</span>
                       </li>
                     ))}
                   </ol>
@@ -1898,9 +1900,9 @@ export default function App() {
                       <div className="flex-1 min-w-0 break-words">
                         <div className="pixel-answer text-[#ff69b4]">{cq.question}</div>
                         {cq.answer.map((line, i) => (
-                          <div key={i} className="pixel-answer text-white/80 text-sm mt-1">
-                            {cq.answer.length > 1 ? `${i + 1}. ` : ''}
-                            {line}
+                          <div key={i} className="pixel-answer text-white/80 text-sm mt-1 flex gap-[1ch]">
+                            {cq.answer.length > 1 && <span className="shrink-0">{i + 1}.</span>}
+                            <span className="min-w-0 break-words">{line}</span>
                           </div>
                         ))}
                       </div>
