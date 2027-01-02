@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, Fragment, type CSSProperties } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Share2, Sparkles, Shuffle } from 'lucide-react';
+import { Share2, Sparkles, Shuffle, CircleHelp } from 'lucide-react';
 
 // Функции для правильной работы с Unicode в base64
 const encodeBase64 = (str: string): string => {
@@ -956,6 +956,7 @@ export default function App() {
   const [importDone, setImportDone] = useState(false);
   const [replaceConflicts, setReplaceConflicts] = useState<string[] | null>(null);
   const [showWelcome, setShowWelcome] = useState(true);
+  const [showAbout, setShowAbout] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [previousYearUrl] = useState(getPreviousYearUrl);
   const [isBannerOpen, setIsBannerOpen] = useState(false);
@@ -1384,7 +1385,7 @@ export default function App() {
                   {question.type === 'single' && answer.filter(a => a && a.trim()).length === 1 ? (
                     <p className="pixel-answer text-white">{answer.find(a => a && a.trim())}</p>
                   ) : (
-                    <ol className="space-y-2">
+                    <ol className="space-y-2.5">
                       {answer.filter(a => a && a.trim()).map((ans, i) => (
                         <li key={i} className="pixel-answer text-white flex gap-[1ch]">
                           <span className="shrink-0">{i + 1}.</span>
@@ -1407,7 +1408,7 @@ export default function App() {
               >
                 <h3 className="pixel-question text-[#ff69b4] mb-4">✨ {custom.question}</h3>
                 {custom.answer.length > 1 ? (
-                  <ol className="space-y-2">
+                  <ol className="space-y-2.5">
                     {custom.answer.map((line, i) => (
                       <li key={i} className="pixel-answer text-white flex gap-[1ch]">
                         <span className="shrink-0">{i + 1}.</span>
@@ -1621,6 +1622,55 @@ export default function App() {
         </motion.div>
       )}
 
+      {showAbout && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4"
+          onClick={() => setShowAbout(false)}
+        >
+          <motion.div
+            initial={{ scale: 0.8 }}
+            animate={{ scale: 1 }}
+            role="dialog"
+            aria-modal="true"
+            className="bg-[#1a1a3e] border-4 border-[#ffd700] max-w-2xl w-full max-h-full flex flex-col"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-8 pb-4 touch-pan-y">
+              <h3 className="pixel-question text-[#ffd700] mb-6">Что тут происходит?</h3>
+              <p className="pixel-answer text-white/80">
+                Это способ порефлексировать о прошедшем годе. <span className="text-[#ffd700]">Настройте значки</span>, которыми будут оформлены ваши итоги, затем <span className="text-[#ffd700]">ответьте на несколько вопросов</span> и поделитесь ссылкой на результат с друзьями, или просто сохраните её до следующего года. Если хочется отметить что-то ещё,{' '}
+                <span className="text-[#ffd700]">в конце можно добавить свои уникальные номинации</span>.
+              </p>
+              <p className="pixel-answer text-white/80 mt-6">Вопросы:</p>
+              <ol className="space-y-2.5 mt-2">
+                {QUESTIONS.map(question => (
+                  <li key={question.id} className="pixel-answer text-white flex gap-[1ch]">
+                    <span className="shrink-0 min-w-[calc(3ch+3px)] text-right">{question.id}.</span>
+                    <span className="min-w-0 break-words">{question.text}</span>
+                  </li>
+                ))}
+                <li className="pixel-answer text-[#ffd700]">Бонус: Ваши номинации</li>
+              </ol>
+              <p className="pixel-answer text-white/80 mt-6">
+                Ваши ответы сохраняются только в вашем браузере и в ссылке на результат. Если хотите перенести ответы в другой браузер, откройте там свою ссылку на результаты и добавьте в адрес{' '}
+                <span className="text-[#ffd700]">&amp;transfer</span>
+              </p>
+            </div>
+            <div className="flex p-8 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowAbout(false)}
+                className="pixel-button flex-1 bg-[#5a5aa8] hover:bg-[#7070b8] text-white px-6 py-3 border-2 border-[#c8c8e0]"
+              >
+                Понятно
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+
       {showResetConfirm && (
         <motion.div
           initial={{ opacity: 0 }}
@@ -1729,7 +1779,14 @@ export default function App() {
                 <br className="desktop-break" />
                 {' '}и&nbsp;поделитесь ими с&nbsp;друзьями
                 <br />
-                <span className="text-[#ffd700]">Значки настраиваются!</span>
+                <button
+                  type="button"
+                  onClick={() => setShowAbout(true)}
+                  className="inline-flex items-center gap-2 mt-3 text-[#ffd700] underline hover:text-white cursor-pointer"
+                >
+                  <CircleHelp size="1.2em" aria-hidden="true" />
+                  Что тут происходит?
+                </button>
               </p>
             </div>
 
@@ -1900,7 +1957,7 @@ export default function App() {
                       <div className="flex-1 min-w-0 break-words">
                         <div className="pixel-answer text-[#ff69b4]">{cq.question}</div>
                         {cq.answer.map((line, i) => (
-                          <div key={i} className="pixel-answer text-white/80 text-sm mt-1 flex gap-[1ch]">
+                          <div key={i} className="pixel-answer text-white/80 text-sm mt-1.5 flex gap-[1ch]">
                             {cq.answer.length > 1 && <span className="shrink-0">{i + 1}.</span>}
                             <span className="min-w-0 break-words">{line}</span>
                           </div>
